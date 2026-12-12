@@ -41,7 +41,7 @@ public sealed class CatalogRepository(ConnectionFactory connections)
     {
         await using var db = connections.Create();
         return await db.QueryAsync(
-            "SELECT id,name,currency,monthly_amount_minor,yearly_amount_minor,three_month_amount_minor,six_month_amount_minor,trial_days,features_json,limits_json FROM plans WHERE application_id=@appId AND active=1",
+            "SELECT id,name,currency,trial_days,features_json,limits_json,pricing_json FROM plans WHERE application_id=@appId AND active=1",
             new { appId });
     }
 
@@ -49,7 +49,7 @@ public sealed class CatalogRepository(ConnectionFactory connections)
     {
         await using var db = connections.Create();
         return await db.QuerySingleOrDefaultAsync(
-            "SELECT id,name,currency,monthly_amount_minor,yearly_amount_minor,three_month_amount_minor,six_month_amount_minor,trial_days,features_json,limits_json FROM plans WHERE application_id=@appId AND id=@planId AND active=1",
+            "SELECT id,name,currency,trial_days,features_json,limits_json,pricing_json FROM plans WHERE application_id=@appId AND id=@planId AND active=1",
             new { appId, planId });
     }
 

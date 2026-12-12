@@ -1,4 +1,5 @@
 using Dapper;
+using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
 using SubscriptionPlatform.Api.Data;
@@ -26,7 +27,7 @@ public sealed class SubscriptionRepository(ConnectionFactory connections)
             "SELECT id FROM customers WHERE id=@CustomerId AND application_id=@appId FOR UPDATE",
             new { request.CustomerId, appId }, transaction);
         var plan = await db.QuerySingleOrDefaultAsync<dynamic>(
-            "SELECT currency,monthly_amount_minor,yearly_amount_minor,three_month_amount_minor,six_month_amount_minor,trial_days FROM plans WHERE id=@PlanId AND application_id=@appId AND active=1",
+            "SELECT currency,trial_days,pricing_json FROM plans WHERE id=@PlanId AND application_id=@appId AND active=1",
             new { request.PlanId, appId }, transaction);
 
         if (customer is null || plan is null)
@@ -70,14 +71,9 @@ public sealed class SubscriptionRepository(ConnectionFactory connections)
 
         var subscriptionId = Guid.NewGuid();
         var paymentId = Guid.NewGuid();
-        var amount = request.BillingPeriod switch
-        {
-            "three_month" => (long)plan.three_month_amount_minor,
-            "six_month" => (long)plan.six_month_amount_minor,
-            "one_year" => (long)plan.yearly_amount_minor,
-            "yearly" => (long)plan.yearly_amount_minor,
-            _ => (long)plan.monthly_amount_minor
-        };
+        var amount = request.StartTrial
+            ? 0L
+            : GetConfiguredPrice((string)plan.pricing_json, request.BillingPeriod);
 
         if (!request.StartTrial && amount <= 0)
         {
@@ -110,6 +106,49 @@ public sealed class SubscriptionRepository(ConnectionFactory connections)
         // The payment row is ready for Razorpay order creation. The payment status
         // is intentionally returned here, not the subscription status.
         return new(subscriptionId, paymentId, "order_pending", amount, currency);
+    }
+
+    private static long GetConfiguredPrice(string pricingJson, string billingPeriod)
+    {
+        using var document = JsonDocument.Parse(pricingJson);
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidOperationException("The configured plan pricing must be a JSON array.");
+        }
+
+        foreach (var option in document.RootElement.EnumerateArray())
+        {
+            if (option.ValueKind != JsonValueKind.Object ||
+                !TryGetProperty(option, "code", out var code) ||
+                !string.Equals(code.GetString(), billingPeriod, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (TryGetProperty(option, "active", out var active) &&
+                active.ValueKind == JsonValueKind.False)
+            {
+                break;
+            }
+
+            if (TryGetProperty(option, "amountMinor", out var amount) && amount.TryGetInt64(out var minor) && minor > 0)
+            {
+                return minor;
+            }
+
+            throw new InvalidOperationException($"The configured price for '{billingPeriod}' is invalid.");
+        }
+
+        throw new InvalidOperationException($"No active price is configured for '{billingPeriod}'.");
+    }
+
+    private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
+    {
+        if (element.TryGetProperty(name, out value)) return true;
+
+        var snakeCaseName = string.Concat(name.Select((character, index) =>
+            char.IsUpper(character) ? "_" + char.ToLowerInvariant(character) : character.ToString()));
+        return element.TryGetProperty(snakeCaseName, out value);
     }
     public async Task SetOrderAsync(Guid paymentId, string orderId)
     {
