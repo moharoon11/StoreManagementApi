@@ -44,9 +44,6 @@ namespace StoreManagement.Api.Dtos
 
     public class ManualCheckoutItemDto
     {
-        [StringLength(150, ErrorMessage = "Product name cannot exceed 150 characters")]
-        public string? ProductName { get; set; }
-
         [Range(0, double.MaxValue, ErrorMessage = "Rate must be valid")]
         public decimal Rate { get; set; }
 

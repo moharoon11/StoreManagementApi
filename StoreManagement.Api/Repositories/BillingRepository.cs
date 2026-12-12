@@ -183,18 +183,15 @@ namespace StoreManagement.Api.Repositories
                 decimal subtotal = 0;
                 var invoiceItems = new List<InvoiceItem>();
 
-                for (var index = 0; index < request.Items.Count; index++)
+                foreach (var item in request.Items)
                 {
-                    var item = request.Items[index];
                     var itemTotal = item.Rate * item.Quantity;
                     subtotal += itemTotal;
 
                     invoiceItems.Add(new InvoiceItem
                     {
                         ProductId = null,
-                        ProductName = string.IsNullOrWhiteSpace(item.ProductName)
-                            ? $"Item {index + 1}"
-                            : item.ProductName.Trim(),
+                        ProductName = "Manual Item",
                         Quantity = item.Quantity,
                         SellingPrice = item.Rate,
                         Total = itemTotal
