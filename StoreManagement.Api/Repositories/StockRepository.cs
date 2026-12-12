@@ -1,6 +1,7 @@
 using Dapper;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories
 {
@@ -61,13 +62,14 @@ namespace StoreManagement.Api.Repositories
                 }
 
                 // Update Product
-                const string updateStockSql = "UPDATE Products SET StockQuantity = @NewQty, UpdatedAt = NOW() WHERE Id = @Id AND UserId = @UserId;";
-                await connection.ExecuteAsync(updateStockSql, new { NewQty = newQty, Id = productId, UserId = userId }, transaction);
+                const string updateStockSql = "UPDATE Products SET StockQuantity = @NewQty, UpdatedAt = @nowIst WHERE Id = @Id AND UserId = @UserId;";
+                var nowIst = IndiaTime.Now;
+                await connection.ExecuteAsync(updateStockSql, new { NewQty = newQty, Id = productId, UserId = userId, nowIst }, transaction);
 
                 // Insert Stock Movement
                 const string insertMovementSql = @"
                     INSERT INTO StockMovements (UserId, ProductId, PreviousQuantity, QuantityChanged, NewQuantity, Reason, CreatedAt)
-                    VALUES (@UserId, @ProductId, @PreviousQuantity, @QuantityChanged, @NewQuantity, @Reason, NOW());";
+                    VALUES (@UserId, @ProductId, @PreviousQuantity, @QuantityChanged, @NewQuantity, @Reason, @nowIst);";
 
                 await connection.ExecuteAsync(insertMovementSql, new
                 {
@@ -76,7 +78,8 @@ namespace StoreManagement.Api.Repositories
                     PreviousQuantity = previousQty,
                     QuantityChanged = quantityChanged,
                     NewQuantity = newQty,
-                    Reason = reason
+                    Reason = reason,
+                    nowIst
                 }, transaction);
 
                 await transaction.CommitAsync();

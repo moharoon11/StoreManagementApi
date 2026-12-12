@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using SubscriptionPlatform.Api.Data;
 using SubscriptionPlatform.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace SubscriptionPlatform.Api.Repositories;
 
@@ -81,7 +82,7 @@ public sealed class SubscriptionRepository(ConnectionFactory connections)
         }
 
         var currency = (string)plan.currency;
-        var now = DateTime.UtcNow;
+        var now = IndiaTime.Now;
         var status = request.StartTrial ? "trialing" : "pending_payment";
         var ends = request.StartTrial ? now.AddDays(trialDays) : now;
 
@@ -178,8 +179,8 @@ public sealed class SubscriptionRepository(ConnectionFactory connections)
     {
         await using var db = connections.Create();
         return await db.QuerySingleOrDefaultAsync(
-            "SELECT s.id subscription_id,s.status,s.billing_period,s.starts_utc,s.ends_utc,s.grace_ends_utc,s.cancel_at_period_end,CASE WHEN s.status IN ('active','trialing') AND s.ends_utc>UTC_TIMESTAMP(6) THEN 1 WHEN s.status='grace' AND s.grace_ends_utc>UTC_TIMESTAMP(6) THEN 1 ELSE 0 END has_access FROM subscriptions s JOIN customers c ON c.id=s.customer_id WHERE s.application_id=@appId AND c.external_id=@externalId ORDER BY s.created_utc DESC LIMIT 1",
-            new { appId, externalId });
+            "SELECT s.id subscription_id,s.status,s.billing_period,s.starts_utc,s.ends_utc,s.grace_ends_utc,s.cancel_at_period_end,CASE WHEN s.status IN ('active','trialing') AND s.ends_utc>@nowIst THEN 1 WHEN s.status='grace' AND s.grace_ends_utc>@nowIst THEN 1 ELSE 0 END has_access FROM subscriptions s JOIN customers c ON c.id=s.customer_id WHERE s.application_id=@appId AND c.external_id=@externalId ORDER BY s.created_utc DESC LIMIT 1",
+            new { appId, externalId, nowIst = IndiaTime.Now });
     }
 
     public async Task<bool> CancelAsync(Guid id, Guid appId)

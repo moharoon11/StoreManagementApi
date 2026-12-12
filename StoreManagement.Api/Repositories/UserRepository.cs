@@ -1,6 +1,7 @@
 using Dapper;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories
 {
@@ -33,9 +34,9 @@ namespace StoreManagement.Api.Repositories
             using var connection = await _dbConnectionFactory.CreateConnectionAsync();
             const string sql = @"
                 INSERT INTO Users (Username, PasswordHash, CreatedAt, UpdatedAt)
-                VALUES (@Username, @PasswordHash, NOW(), NOW());
+                VALUES (@Username, @PasswordHash, @nowIst, @nowIst);
                 SELECT LAST_INSERT_ID();";
-            return await connection.ExecuteScalarAsync<int>(sql, user);
+            return await connection.ExecuteScalarAsync<int>(sql, new { user.Username, user.PasswordHash, nowIst = IndiaTime.Now });
         }
     }
 }

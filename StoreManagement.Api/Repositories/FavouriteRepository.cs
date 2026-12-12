@@ -1,6 +1,7 @@
 using Dapper;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories
 {
@@ -18,9 +19,9 @@ namespace StoreManagement.Api.Repositories
             using var connection = await _dbConnectionFactory.CreateConnectionAsync();
             const string sql = @"
                 INSERT INTO Favourites (UserId, ProductId, CreatedAt)
-                VALUES (@UserId, @ProductId, NOW())
-                ON DUPLICATE KEY UPDATE CreatedAt = NOW();";
-            var affected = await connection.ExecuteAsync(sql, new { UserId = userId, ProductId = productId });
+                VALUES (@UserId, @ProductId, @nowIst)
+                ON DUPLICATE KEY UPDATE CreatedAt = @nowIst;";
+            var affected = await connection.ExecuteAsync(sql, new { UserId = userId, ProductId = productId, nowIst = IndiaTime.Now });
             return affected > 0;
         }
 

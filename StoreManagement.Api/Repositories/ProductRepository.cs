@@ -4,6 +4,7 @@ using StoreManagement.Api.Data;
 using StoreManagement.Api.Dtos;
 using StoreManagement.Api.Helpers;
 using StoreManagement.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories
 {
@@ -134,9 +135,14 @@ namespace StoreManagement.Api.Repositories
                 INSERT INTO Products 
                     (UserId, CategoryId, Name, ImageUrl, CostPrice, SellingPrice, StockQuantity, SoldsCount, Unit, CreatedAt, UpdatedAt)
                 VALUES 
-                    (@UserId, @CategoryId, @Name, @ImageUrl, @CostPrice, @SellingPrice, @StockQuantity, 0, @Unit, NOW(), NOW());
+                    (@UserId, @CategoryId, @Name, @ImageUrl, @CostPrice, @SellingPrice, @StockQuantity, 0, @Unit, @nowIst, @nowIst);
                 SELECT LAST_INSERT_ID();";
-            return await connection.ExecuteScalarAsync<int>(sql, product);
+            return await connection.ExecuteScalarAsync<int>(sql, new
+            {
+                product.UserId, product.CategoryId, product.Name, product.ImageUrl,
+                product.CostPrice, product.SellingPrice, product.StockQuantity, product.Unit,
+                nowIst = IndiaTime.Now
+            });
         }
 
         public async Task<bool> UpdateProductAsync(Product product)
@@ -151,9 +157,14 @@ namespace StoreManagement.Api.Repositories
                     SellingPrice = @SellingPrice,
                     StockQuantity = @StockQuantity,
                     Unit = @Unit,
-                    UpdatedAt = NOW()
+                    UpdatedAt = @nowIst
                 WHERE Id = @Id AND UserId = @UserId;";
-            var affected = await connection.ExecuteAsync(sql, product);
+            var affected = await connection.ExecuteAsync(sql, new
+            {
+                product.CategoryId, product.Name, product.ImageUrl, product.CostPrice,
+                product.SellingPrice, product.StockQuantity, product.Unit, product.Id,
+                product.UserId, nowIst = IndiaTime.Now
+            });
             return affected > 0;
         }
 
@@ -168,8 +179,8 @@ namespace StoreManagement.Api.Repositories
         public async Task<bool> UpdateStockAsync(int id, int userId, decimal newQuantity)
         {
             using var connection = await _dbConnectionFactory.CreateConnectionAsync();
-            const string sql = "UPDATE Products SET StockQuantity = @NewQuantity, UpdatedAt = NOW() WHERE Id = @Id AND UserId = @UserId;";
-            var affected = await connection.ExecuteAsync(sql, new { Id = id, UserId = userId, NewQuantity = newQuantity });
+            const string sql = "UPDATE Products SET StockQuantity = @NewQuantity, UpdatedAt = @nowIst WHERE Id = @Id AND UserId = @UserId;";
+            var affected = await connection.ExecuteAsync(sql, new { Id = id, UserId = userId, NewQuantity = newQuantity, nowIst = IndiaTime.Now });
             return affected > 0;
         }
     }

@@ -1,6 +1,7 @@
 using Dapper;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Dtos;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories
 {
@@ -17,7 +18,7 @@ namespace StoreManagement.Api.Repositories
         {
             using var connection = await _dbConnectionFactory.CreateConnectionAsync();
 
-            var todayStart = DateTime.UtcNow.Date;
+            var todayStart = IndiaTime.Now.Date;
             var todayEnd = todayStart.AddDays(1).AddTicks(-1);
 
             var parameters = new { UserId = userId, TodayStart = todayStart, TodayEnd = todayEnd };

@@ -1,5 +1,6 @@
 using Dapper;
 using SubscriptionPlatform.Api.Data;
+using SubscriptionPlatform.Core;
 
 namespace SubscriptionPlatform.Api.Repositories;
 
@@ -26,6 +27,7 @@ public sealed class PaymentRepository(ConnectionFactory connections)
 
         if ((string)row.status != "failed")
         {
+            var nowIst = IndiaTime.Now;
             await db.ExecuteAsync(
                 "UPDATE payments SET status='failed' WHERE id=@paymentId AND status<>'paid'",
                 new { paymentId }, transaction);
@@ -33,8 +35,8 @@ public sealed class PaymentRepository(ConnectionFactory connections)
                 "UPDATE subscriptions SET status='expired',version=version+1 WHERE id=@sid AND status IN ('pending_payment','grace')",
                 new { sid = (Guid)row.subscription_id }, transaction);
             await db.ExecuteAsync(
-                "INSERT INTO subscription_audits(subscription_id,from_status,to_status,reason,at_utc) VALUES(@sid,@from,'expired','checkout_payment_failed',UTC_TIMESTAMP(6))",
-                new { sid = (Guid)row.subscription_id, from = (string)row.sub_status }, transaction);
+                "INSERT INTO subscription_audits(subscription_id,from_status,to_status,reason,at_utc) VALUES(@sid,@from,'expired','checkout_payment_failed',@nowIst)",
+                new { sid = (Guid)row.subscription_id, from = (string)row.sub_status, nowIst }, transaction);
         }
 
         await transaction.CommitAsync();
@@ -74,7 +76,7 @@ public sealed class PaymentRepository(ConnectionFactory connections)
             return false;
         }
 
-        var now = DateTime.UtcNow;
+        var now = IndiaTime.Now;
         var end = (string)payment.billing_period switch
         {
             "three_month" => now.AddMonths(3),
@@ -125,9 +127,10 @@ public sealed class PaymentRepository(ConnectionFactory connections)
             return false;
         }
 
+        var nowIst = IndiaTime.Now;
         await db.ExecuteAsync(
-            "INSERT INTO webhook_events(event_id,event_type,received_utc) VALUES(@eventId,@eventType,UTC_TIMESTAMP(6))",
-            new { eventId, eventType }, transaction);
+            "INSERT INTO webhook_events(event_id,event_type,received_utc) VALUES(@eventId,@eventType,@nowIst)",
+            new { eventId, eventType, nowIst }, transaction);
 
         if (eventType is "payment.captured" or "payment.failed")
         {
@@ -143,7 +146,7 @@ public sealed class PaymentRepository(ConnectionFactory connections)
                     && string.Equals((string)payment.currency, providerCurrency, StringComparison.OrdinalIgnoreCase)
                     && (string?)payment.razorpay_order_id == orderId)
                 {
-                    var now = DateTime.UtcNow;
+                    var now = nowIst;
                     var end = (string)payment.billing_period switch
                     {
                         "three_month" => now.AddMonths(3),

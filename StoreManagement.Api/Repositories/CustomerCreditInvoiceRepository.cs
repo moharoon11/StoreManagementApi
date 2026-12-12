@@ -2,6 +2,7 @@ using Dapper;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Dtos;
 using StoreManagement.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories;
 
@@ -11,15 +12,16 @@ public class CustomerCreditInvoiceRepository(IDbConnectionFactory dbConnectionFa
     {
         await using var connection = await dbConnectionFactory.CreateConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
-        var invoiceDate = (dto.InvoiceDate ?? DateTime.UtcNow).Date;
+        var nowIst = IndiaTime.Now;
+        var invoiceDate = (dto.InvoiceDate ?? nowIst).Date;
         const string insertInvoice = @"INSERT INTO CustomerCreditInvoices
-            (UserId, CustomerName, CustomerMobileNumber, BorrowedAmount, OutstandingBalance, InvoiceDate)
-            VALUES (@UserId, @CustomerName, @CustomerMobileNumber, @BorrowedAmount, @BorrowedAmount, @InvoiceDate);
+            (UserId, CustomerName, CustomerMobileNumber, BorrowedAmount, OutstandingBalance, InvoiceDate, CreatedAt)
+            VALUES (@UserId, @CustomerName, @CustomerMobileNumber, @BorrowedAmount, @BorrowedAmount, @InvoiceDate, @CreatedAt);
             SELECT LAST_INSERT_ID();";
         var invoiceId = await connection.ExecuteScalarAsync<int>(insertInvoice, new
         {
             UserId = userId, CustomerName = dto.CustomerName.Trim(), CustomerMobileNumber = dto.CustomerMobileNumber.Trim(),
-            dto.BorrowedAmount, InvoiceDate = invoiceDate
+            dto.BorrowedAmount, InvoiceDate = invoiceDate, CreatedAt = nowIst
         }, transaction);
         await InsertCreditLinesAsync(connection, transaction, invoiceId, dto.BorrowedAmount, invoiceDate,
             dto.ProductName, dto.Quantity, dto.Price, dto.Notes, dto.Items);
@@ -61,7 +63,7 @@ public class CustomerCreditInvoiceRepository(IDbConnectionFactory dbConnectionFa
         const string lockSql = "SELECT * FROM CustomerCreditInvoices WHERE Id = @Id AND UserId = @UserId AND IsReceived = 0 FOR UPDATE;";
         var invoice = await connection.QuerySingleOrDefaultAsync<CustomerCreditInvoice>(lockSql, new { Id = id, UserId = userId }, transaction);
         if (invoice is null) return null;
-        var date = (dto.TransactionDate ?? DateTime.UtcNow).Date;
+        var date = (dto.TransactionDate ?? IndiaTime.Now).Date;
         await InsertCreditLinesAsync(connection, transaction, id, dto.Amount, date,
             dto.ProductName, dto.Quantity, dto.Price, dto.Notes, dto.Items);
         await connection.ExecuteAsync("UPDATE CustomerCreditInvoices SET OutstandingBalance = OutstandingBalance + @Amount WHERE Id = @Id;", new { Id = id, dto.Amount }, transaction);
@@ -76,12 +78,13 @@ public class CustomerCreditInvoiceRepository(IDbConnectionFactory dbConnectionFa
         const string lockSql = "SELECT * FROM CustomerCreditInvoices WHERE Id = @Id AND UserId = @UserId AND IsReceived = 0 FOR UPDATE;";
         var invoice = await connection.QuerySingleOrDefaultAsync<CustomerCreditInvoice>(lockSql, new { Id = id, UserId = userId }, transaction);
         if (invoice is null) return false;
+        var nowIst = IndiaTime.Now;
         if (invoice.OutstandingBalance > 0)
-            await InsertTransactionAsync(connection, transaction, id, "SETTLEMENT", invoice.OutstandingBalance, DateTime.UtcNow.Date, null, null, null, "Marked received");
+            await InsertTransactionAsync(connection, transaction, id, "SETTLEMENT", invoice.OutstandingBalance, nowIst.Date, null, null, null, "Marked received");
         await connection.ExecuteAsync(@"UPDATE CustomerCreditTransactions
-            SET IsReceived = 1, ReceivedAt = UTC_TIMESTAMP()
-            WHERE CustomerCreditInvoiceId = @Id AND TransactionType = 'CREDIT' AND IsReceived = 0;", new { Id = id }, transaction);
-        await connection.ExecuteAsync(@"UPDATE CustomerCreditInvoices SET IsReceived = 1, OutstandingBalance = 0, ReceivedAt = UTC_TIMESTAMP() WHERE Id = @Id;", new { Id = id }, transaction);
+            SET IsReceived = 1, ReceivedAt = @nowIst
+            WHERE CustomerCreditInvoiceId = @Id AND TransactionType = 'CREDIT' AND IsReceived = 0;", new { Id = id, nowIst }, transaction);
+        await connection.ExecuteAsync(@"UPDATE CustomerCreditInvoices SET IsReceived = 1, OutstandingBalance = 0, ReceivedAt = @nowIst WHERE Id = @Id;", new { Id = id, nowIst }, transaction);
         await transaction.CommitAsync();
         return true;
     }
@@ -130,14 +133,15 @@ public class CustomerCreditInvoiceRepository(IDbConnectionFactory dbConnectionFa
     {
         var newReceived = credit.ReceivedAmount + payment;
         var settled = newReceived >= credit.Amount;
+        var nowIst = IndiaTime.Now;
         await connection.ExecuteAsync(@"UPDATE CustomerCreditTransactions
             SET ReceivedAmount = @ReceivedAmount,
                 IsReceived = @IsReceived,
-                ReceivedAt = CASE WHEN @IsReceived = 1 THEN UTC_TIMESTAMP() ELSE NULL END
+                ReceivedAt = CASE WHEN @IsReceived = 1 THEN @nowIst ELSE NULL END
             WHERE Id = @Id;",
-            new { ReceivedAmount = newReceived, IsReceived = settled, Id = credit.Id }, transaction);
+            new { ReceivedAmount = newReceived, IsReceived = settled, Id = credit.Id, nowIst }, transaction);
         await InsertTransactionAsync(connection, transaction, invoice.Id, "SETTLEMENT", payment,
-            DateTime.UtcNow.Date, null, null, null, $"Payment for credit entry #{credit.Id}");
+            nowIst.Date, null, null, null, $"Payment for credit entry #{credit.Id}");
 
         var balance = Math.Max(0m, invoice.OutstandingBalance - payment);
         var allCreditsSettled = await connection.ExecuteScalarAsync<int>(@"SELECT COUNT(*) FROM CustomerCreditTransactions
@@ -146,9 +150,9 @@ public class CustomerCreditInvoiceRepository(IDbConnectionFactory dbConnectionFa
         await connection.ExecuteAsync(@"UPDATE CustomerCreditInvoices
             SET OutstandingBalance = @Balance,
                 IsReceived = @IsReceived,
-                ReceivedAt = CASE WHEN @IsReceived = 1 THEN UTC_TIMESTAMP() ELSE NULL END
+                ReceivedAt = CASE WHEN @IsReceived = 1 THEN @nowIst ELSE NULL END
             WHERE Id = @Id;",
-            new { Balance = balance, IsReceived = allCreditsSettled || balance <= 0m, Id = invoice.Id }, transaction);
+            new { Balance = balance, IsReceived = allCreditsSettled || balance <= 0m, Id = invoice.Id, nowIst }, transaction);
     }
 
     private static async Task InsertCreditLinesAsync(System.Data.IDbConnection connection, System.Data.IDbTransaction transaction,
@@ -166,9 +170,9 @@ public class CustomerCreditInvoiceRepository(IDbConnectionFactory dbConnectionFa
     private static Task<int> InsertTransactionAsync(System.Data.IDbConnection connection, System.Data.IDbTransaction transaction,
         int invoiceId, string type, decimal amount, DateTime date, string? productName, decimal? quantity, decimal? price, string? notes) =>
         connection.ExecuteAsync(@"INSERT INTO CustomerCreditTransactions
-            (CustomerCreditInvoiceId, TransactionType, Amount, TransactionDate, ProductName, Quantity, Price, Notes)
-            VALUES (@InvoiceId, @Type, @Amount, @Date, @ProductName, @Quantity, @Price, @Notes);",
-            new { InvoiceId = invoiceId, Type = type, Amount = amount, Date = date, ProductName = Trim(productName), Quantity = quantity, Price = price, Notes = Trim(notes) }, transaction);
+            (CustomerCreditInvoiceId, TransactionType, Amount, TransactionDate, ProductName, Quantity, Price, Notes, CreatedAt)
+            VALUES (@InvoiceId, @Type, @Amount, @Date, @ProductName, @Quantity, @Price, @Notes, @CreatedAt);",
+            new { InvoiceId = invoiceId, Type = type, Amount = amount, Date = date, ProductName = Trim(productName), Quantity = quantity, Price = price, Notes = Trim(notes), CreatedAt = IndiaTime.Now }, transaction);
 
     private static string? Trim(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

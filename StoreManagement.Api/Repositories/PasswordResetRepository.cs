@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Dapper;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories;
 
@@ -26,17 +27,18 @@ public sealed class PasswordResetRepository : IPasswordResetRepository
         await using var connection = await _db.CreateConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
         await connection.ExecuteAsync("SELECT Id FROM Users WHERE Id = @userId FOR UPDATE;", new { userId }, transaction);
+        var nowIst = IndiaTime.Now;
 
         var lastIssuedAt = await connection.ExecuteScalarAsync<DateTime?>(
             "SELECT MAX(CreatedAt) FROM PasswordResetOtps WHERE UserId = @userId;", new { userId }, transaction);
-        if (lastIssuedAt > DateTime.UtcNow.AddMinutes(-5))
+        if (lastIssuedAt > nowIst.AddMinutes(-5))
         {
             await transaction.RollbackAsync();
             return PasswordResetOtpIssueResult.Cooldown;
         }
         var issuedInLastHour = await connection.ExecuteScalarAsync<int>(@"
             SELECT COUNT(*) FROM PasswordResetOtps
-            WHERE UserId = @userId AND CreatedAt > UTC_TIMESTAMP() - INTERVAL 1 HOUR;", new { userId }, transaction);
+            WHERE UserId = @userId AND CreatedAt > @hourAgo;", new { userId, hourAgo = nowIst.AddHours(-1) }, transaction);
         if (issuedInLastHour >= 3)
         {
             await transaction.RollbackAsync();
@@ -44,13 +46,13 @@ public sealed class PasswordResetRepository : IPasswordResetRepository
         }
 
         await connection.ExecuteAsync(@"
-            UPDATE PasswordResetOtps SET InvalidatedAt = UTC_TIMESTAMP()
-            WHERE UserId = @userId AND UsedAt IS NULL AND InvalidatedAt IS NULL;", new { userId }, transaction);
+            UPDATE PasswordResetOtps SET InvalidatedAt = @nowIst
+            WHERE UserId = @userId AND UsedAt IS NULL AND InvalidatedAt IS NULL;", new { userId, nowIst }, transaction);
         await connection.ExecuteAsync(@"
             INSERT INTO PasswordResetOtps
                 (UserId, Username, Email, OtpHmacHash, CreatedAt, ExpiresAt, FailedAttempts)
-            VALUES (@userId, @username, @email, @otpHmacHash, UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 5 MINUTE), 0);",
-            new { userId, username, email, otpHmacHash }, transaction);
+            VALUES (@userId, @username, @email, @otpHmacHash, @nowIst, @expiresAt, 0);",
+            new { userId, username, email, otpHmacHash, nowIst, expiresAt = nowIst.AddMinutes(5) }, transaction);
         await transaction.CommitAsync();
         return PasswordResetOtpIssueResult.Issued;
     }
@@ -68,9 +70,10 @@ public sealed class PasswordResetRepository : IPasswordResetRepository
               AND o.InvalidatedAt IS NULL AND o.UsedAt IS NULL AND o.VerifiedAt IS NULL
             ORDER BY o.Id DESC LIMIT 1 FOR UPDATE;", new { normalizedUsername, normalizedEmail }, transaction);
         if (otp is null) { await transaction.RollbackAsync(); return false; }
-        if (otp.ExpiresAt <= DateTime.UtcNow || otp.FailedAttempts >= 3)
+        var nowIst = IndiaTime.Now;
+        if (otp.ExpiresAt <= nowIst || otp.FailedAttempts >= 3)
         {
-            await connection.ExecuteAsync("UPDATE PasswordResetOtps SET InvalidatedAt = UTC_TIMESTAMP() WHERE Id = @id;", new { otp.Id }, transaction);
+            await connection.ExecuteAsync("UPDATE PasswordResetOtps SET InvalidatedAt = @nowIst WHERE Id = @id;", new { otp.Id, nowIst }, transaction);
             await transaction.CommitAsync();
             return false;
         }
@@ -83,16 +86,16 @@ public sealed class PasswordResetRepository : IPasswordResetRepository
             await connection.ExecuteAsync(@"
                 UPDATE PasswordResetOtps
                 SET FailedAttempts = @attempts,
-                    InvalidatedAt = CASE WHEN @attempts >= 3 THEN UTC_TIMESTAMP() ELSE InvalidatedAt END
-                WHERE Id = @id;", new { attempts, otp.Id }, transaction);
+                    InvalidatedAt = CASE WHEN @attempts >= 3 THEN @nowIst ELSE InvalidatedAt END
+                WHERE Id = @id;", new { attempts, otp.Id, nowIst }, transaction);
             await transaction.CommitAsync();
             return false;
         }
 
         await connection.ExecuteAsync(@"
             UPDATE PasswordResetOtps
-            SET VerifiedAt = UTC_TIMESTAMP(), ResetTokenHmacHash = @resetTokenHmacHash
-            WHERE Id = @id;", new { resetTokenHmacHash, otp.Id }, transaction);
+            SET VerifiedAt = @nowIst, ResetTokenHmacHash = @resetTokenHmacHash
+            WHERE Id = @id;", new { resetTokenHmacHash, otp.Id, nowIst }, transaction);
         await transaction.CommitAsync();
         return true;
     }
@@ -101,20 +104,21 @@ public sealed class PasswordResetRepository : IPasswordResetRepository
     {
         await using var connection = await _db.CreateConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
+        var nowIst = IndiaTime.Now;
         var otp = await connection.QuerySingleOrDefaultAsync<PasswordResetOtp>(
             "SELECT * FROM PasswordResetOtps WHERE ResetTokenHmacHash = @resetTokenHmacHash FOR UPDATE;", new { resetTokenHmacHash }, transaction);
-        if (otp is null || otp.VerifiedAt is null || otp.UsedAt is not null || otp.InvalidatedAt is not null || otp.ExpiresAt <= DateTime.UtcNow)
+        if (otp is null || otp.VerifiedAt is null || otp.UsedAt is not null || otp.InvalidatedAt is not null || otp.ExpiresAt <= nowIst)
         {
             await transaction.RollbackAsync();
             return (false, string.Empty);
         }
 
-        await connection.ExecuteAsync("UPDATE Users SET PasswordHash = @passwordHash, UpdatedAt = UTC_TIMESTAMP() WHERE Id = @userId;", new { passwordHash, userId = otp.UserId }, transaction);
+        await connection.ExecuteAsync("UPDATE Users SET PasswordHash = @passwordHash, UpdatedAt = @nowIst WHERE Id = @userId;", new { passwordHash, userId = otp.UserId, nowIst }, transaction);
         await connection.ExecuteAsync(@"
-            UPDATE PasswordResetOtps SET InvalidatedAt = UTC_TIMESTAMP()
-            WHERE UserId = @userId AND Id <> @id AND UsedAt IS NULL AND InvalidatedAt IS NULL;", new { userId = otp.UserId, otp.Id }, transaction);
-        await connection.ExecuteAsync("UPDATE PasswordResetOtps SET UsedAt = UTC_TIMESTAMP() WHERE Id = @id;", new { otp.Id }, transaction);
-        await connection.ExecuteAsync("UPDATE RefreshTokens SET RevokedAt = COALESCE(RevokedAt, UTC_TIMESTAMP()) WHERE UserId = @userId;", new { userId = otp.UserId }, transaction);
+            UPDATE PasswordResetOtps SET InvalidatedAt = @nowIst
+            WHERE UserId = @userId AND Id <> @id AND UsedAt IS NULL AND InvalidatedAt IS NULL;", new { userId = otp.UserId, otp.Id, nowIst }, transaction);
+        await connection.ExecuteAsync("UPDATE PasswordResetOtps SET UsedAt = @nowIst WHERE Id = @id;", new { otp.Id, nowIst }, transaction);
+        await connection.ExecuteAsync("UPDATE RefreshTokens SET RevokedAt = COALESCE(RevokedAt, @nowIst) WHERE UserId = @userId;", new { userId = otp.UserId, nowIst }, transaction);
         await transaction.CommitAsync();
         return (true, otp.Email);
     }

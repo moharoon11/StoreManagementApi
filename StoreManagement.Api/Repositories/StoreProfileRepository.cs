@@ -2,6 +2,7 @@ using Dapper;
 using NLog;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories
 {
@@ -44,7 +45,7 @@ namespace StoreManagement.Api.Repositories
                 INSERT INTO StoreProfiles 
                     (UserId, StoreName, OwnerName, LogoUrl, Address, City, District, Pincode, Email, GstNumber, Phone, AlternatePhone, AboutUs, CreatedAt, UpdatedAt)
                 VALUES 
-                    (@UserId, @StoreName, @OwnerName, @LogoUrl, @Address, @City, @District, @Pincode, @Email, @GstNumber, @Phone, @AlternatePhone, @AboutUs, NOW(), NOW())
+                    (@UserId, @StoreName, @OwnerName, @LogoUrl, @Address, @City, @District, @Pincode, @Email, @GstNumber, @Phone, @AlternatePhone, @AboutUs, @nowIst, @nowIst)
                 ON DUPLICATE KEY UPDATE
                     StoreName = VALUES(StoreName),
                     OwnerName = VALUES(OwnerName),
@@ -58,10 +59,16 @@ namespace StoreManagement.Api.Repositories
                     Phone = VALUES(Phone),
                     AlternatePhone = VALUES(AlternatePhone),
                     AboutUs = VALUES(AboutUs),
-                    UpdatedAt = NOW();
+                    UpdatedAt = @nowIst;
                 SELECT Id FROM StoreProfiles WHERE UserId = @UserId LIMIT 1;";
             
-            var profileId = await connection.ExecuteScalarAsync<int>(sql, profile);
+            var profileId = await connection.ExecuteScalarAsync<int>(sql, new
+            {
+                profile.UserId, profile.StoreName, profile.OwnerName, profile.LogoUrl,
+                profile.Address, profile.City, profile.District, profile.Pincode, profile.Email,
+                profile.GstNumber, profile.Phone, profile.AlternatePhone, profile.AboutUs,
+                nowIst = IndiaTime.Now
+            });
             Logger.Info($"{ClassName}.{nameof(CreateOrUpdateProfileAsync)}() succeeded. UserId: {profile.UserId}, ProfileId: {profileId}");
             return profileId;
             }

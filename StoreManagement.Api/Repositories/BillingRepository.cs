@@ -2,6 +2,7 @@ using Dapper;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Dtos;
 using StoreManagement.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories
 {
@@ -68,16 +69,17 @@ namespace StoreManagement.Api.Repositories
                     throw new InvalidOperationException("Amount received must be between zero and the discounted total.");
                 bool isReceived = amountReceived >= grandTotal;
                 decimal balanceDue = Math.Max(0m, grandTotal - amountReceived);
-                var invoiceDate = (request.InvoiceDate ?? DateTime.UtcNow).Date;
+                var nowIst = IndiaTime.Now;
+                var invoiceDate = (request.InvoiceDate ?? nowIst).Date;
 
                 // 3. Generate unique invoice number
                 var random = new Random();
-                var invoiceNumber = $"INV-{DateTime.UtcNow:yyyyMMdd}-{random.Next(1000, 9999)}";
+                var invoiceNumber = $"INV-{nowIst:yyyyMMdd}-{random.Next(1000, 9999)}";
 
                 // 4. Create Invoice Header
                 const string insertInvoiceSql = @"
                     INSERT INTO Invoices (UserId, InvoiceNumber, CustomerName, CustomerMobileNumber, Subtotal, DiscountType, DiscountValue, DiscountAmount, GrandTotal, IsReceived, AmountReceived, BalanceDue, InvoiceDate, CreatedAt)
-                    VALUES (@UserId, @InvoiceNumber, @CustomerName, @CustomerMobileNumber, @Subtotal, @DiscountType, @DiscountValue, @DiscountAmount, @GrandTotal, @IsReceived, @AmountReceived, @BalanceDue, @InvoiceDate, NOW());
+                    VALUES (@UserId, @InvoiceNumber, @CustomerName, @CustomerMobileNumber, @Subtotal, @DiscountType, @DiscountValue, @DiscountAmount, @GrandTotal, @IsReceived, @AmountReceived, @BalanceDue, @InvoiceDate, @nowIst);
                     SELECT LAST_INSERT_ID();";
 
                 var invoiceId = await connection.ExecuteScalarAsync<int>(insertInvoiceSql, new
@@ -94,7 +96,8 @@ namespace StoreManagement.Api.Repositories
                     IsReceived = isReceived,
                     AmountReceived = amountReceived,
                     BalanceDue = balanceDue,
-                    InvoiceDate = invoiceDate
+                    InvoiceDate = invoiceDate,
+                    nowIst
                 }, transaction);
 
                 // 5. Insert Invoice Items, update Product stock & log Stock Movements
@@ -106,12 +109,12 @@ namespace StoreManagement.Api.Repositories
                     UPDATE Products 
                     SET StockQuantity = StockQuantity - @Quantity, 
                         SoldsCount = SoldsCount + @Quantity, 
-                        UpdatedAt = NOW() 
+                        UpdatedAt = @nowIst
                     WHERE Id = @ProductId AND UserId = @UserId;";
 
                 const string insertStockMovementSql = @"
                     INSERT INTO StockMovements (UserId, ProductId, PreviousQuantity, QuantityChanged, NewQuantity, Reason, CreatedAt)
-                    VALUES (@UserId, @ProductId, @PreviousQuantity, @QuantityChanged, @NewQuantity, 'SALE', NOW());";
+                    VALUES (@UserId, @ProductId, @PreviousQuantity, @QuantityChanged, @NewQuantity, 'SALE', @nowIst);";
 
                 foreach (var item in invoiceItems)
                 {
@@ -126,7 +129,8 @@ namespace StoreManagement.Api.Repositories
                     {
                         Quantity = item.Quantity,
                         ProductId = item.ProductId,
-                        UserId = userId
+                        UserId = userId,
+                        nowIst
                     }, transaction);
 
                     await connection.ExecuteAsync(insertStockMovementSql, new
@@ -135,7 +139,8 @@ namespace StoreManagement.Api.Repositories
                         ProductId = item.ProductId,
                         PreviousQuantity = previousQty,
                         QuantityChanged = -item.Quantity,
-                        NewQuantity = newQty
+                        NewQuantity = newQty,
+                        nowIst
                     }, transaction);
                 }
 
@@ -161,7 +166,7 @@ namespace StoreManagement.Api.Repositories
                     AmountReceived = amountReceived,
                     BalanceDue = balanceDue,
                     InvoiceDate = invoiceDate,
-                    CreatedAt = DateTime.UtcNow,
+                    CreatedAt = nowIst,
                     Store = store,
                     Items = invoiceItems
                 };
@@ -209,14 +214,15 @@ namespace StoreManagement.Api.Repositories
                     throw new InvalidOperationException("Amount received must be between zero and the discounted total.");
                 bool isReceived = amountReceived >= grandTotal;
                 decimal balanceDue = Math.Max(0m, grandTotal - amountReceived);
-                var invoiceDate = (request.InvoiceDate ?? DateTime.UtcNow).Date;
+                var nowIst = IndiaTime.Now;
+                var invoiceDate = (request.InvoiceDate ?? nowIst).Date;
 
                 var random = new Random();
-                var invoiceNumber = $"INV-{DateTime.UtcNow:yyyyMMdd}-{random.Next(1000, 9999)}";
+                var invoiceNumber = $"INV-{nowIst:yyyyMMdd}-{random.Next(1000, 9999)}";
 
                 const string insertInvoiceSql = @"
                     INSERT INTO Invoices (UserId, InvoiceNumber, CustomerName, CustomerMobileNumber, Subtotal, DiscountType, DiscountValue, DiscountAmount, GrandTotal, IsReceived, AmountReceived, BalanceDue, InvoiceDate, CreatedAt)
-                    VALUES (@UserId, @InvoiceNumber, @CustomerName, @CustomerMobileNumber, @Subtotal, @DiscountType, @DiscountValue, @DiscountAmount, @GrandTotal, @IsReceived, @AmountReceived, @BalanceDue, @InvoiceDate, NOW());
+                    VALUES (@UserId, @InvoiceNumber, @CustomerName, @CustomerMobileNumber, @Subtotal, @DiscountType, @DiscountValue, @DiscountAmount, @GrandTotal, @IsReceived, @AmountReceived, @BalanceDue, @InvoiceDate, @nowIst);
                     SELECT LAST_INSERT_ID();";
 
                 var invoiceId = await connection.ExecuteScalarAsync<int>(insertInvoiceSql, new
@@ -233,7 +239,8 @@ namespace StoreManagement.Api.Repositories
                     IsReceived = isReceived,
                     AmountReceived = amountReceived,
                     BalanceDue = balanceDue,
-                    InvoiceDate = invoiceDate
+                    InvoiceDate = invoiceDate,
+                    nowIst
                 }, transaction);
 
                 const string insertItemSql = @"
@@ -267,7 +274,7 @@ namespace StoreManagement.Api.Repositories
                     AmountReceived = amountReceived,
                     BalanceDue = balanceDue,
                     InvoiceDate = invoiceDate,
-                    CreatedAt = DateTime.UtcNow,
+                    CreatedAt = nowIst,
                     Store = store,
                     Items = invoiceItems
                 };

@@ -8,6 +8,7 @@ using StoreManagement.Api.Helpers;
 using StoreManagement.Api.Models;
 using StoreManagement.Api.Repositories;
 using StoreManagement.Api.Services;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Controllers;
 
@@ -74,7 +75,7 @@ public class AuthController : ControllerBase
 
         var tokenHash = HashToken(dto.RefreshToken);
         var existing = await _refreshTokenRepository.GetByTokenHashAsync(tokenHash);
-        if (existing == null || existing.RevokedAt != null || existing.ExpiresAt <= DateTime.UtcNow)
+        if (existing == null || existing.RevokedAt != null || existing.ExpiresAt <= IndiaTime.Now)
             return Unauthorized(ApiResponse.ErrorResult("Session expired. Please log in again."));
 
         var user = await _userRepository.GetByIdAsync(existing.UserId);
@@ -190,14 +191,15 @@ public class AuthController : ControllerBase
     private RefreshToken CreateRefreshToken(int userId, string rawToken, string deviceId, string? deviceName)
     {
         var lifetimeDays = int.TryParse(_configuration["JwtSettings:RefreshTokenExpiryInDays"], out var days) ? days : 30;
+        var nowIst = IndiaTime.Now;
         return new RefreshToken
         {
             UserId = userId,
             DeviceId = deviceId.Trim(),
             DeviceName = string.IsNullOrWhiteSpace(deviceName) ? null : deviceName.Trim(),
             TokenHash = HashToken(rawToken),
-            CreatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.AddDays(lifetimeDays)
+            CreatedAt = nowIst,
+            ExpiresAt = nowIst.AddDays(lifetimeDays)
         };
     }
 

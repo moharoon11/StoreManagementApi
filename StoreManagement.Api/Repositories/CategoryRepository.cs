@@ -1,6 +1,7 @@
 using Dapper;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories
 {
@@ -39,9 +40,9 @@ namespace StoreManagement.Api.Repositories
             using var connection = await _dbConnectionFactory.CreateConnectionAsync();
             const string sql = @"
                 INSERT INTO Categories (UserId, Name, ImageUrl, CreatedAt, UpdatedAt)
-                VALUES (@UserId, @Name, @ImageUrl, NOW(), NOW());
+                VALUES (@UserId, @Name, @ImageUrl, @nowIst, @nowIst);
                 SELECT LAST_INSERT_ID();";
-            return await connection.ExecuteScalarAsync<int>(sql, category);
+            return await connection.ExecuteScalarAsync<int>(sql, new { category.UserId, category.Name, category.ImageUrl, nowIst = IndiaTime.Now });
         }
 
         public async Task<bool> UpdateCategoryAsync(Category category)
@@ -51,9 +52,9 @@ namespace StoreManagement.Api.Repositories
                 UPDATE Categories 
                 SET Name = @Name, 
                     ImageUrl = COALESCE(@ImageUrl, ImageUrl), 
-                    UpdatedAt = NOW()
+                    UpdatedAt = @nowIst
                 WHERE Id = @Id AND UserId = @UserId;";
-            var affected = await connection.ExecuteAsync(sql, category);
+            var affected = await connection.ExecuteAsync(sql, new { category.Name, category.ImageUrl, category.Id, category.UserId, nowIst = IndiaTime.Now });
             return affected > 0;
         }
 

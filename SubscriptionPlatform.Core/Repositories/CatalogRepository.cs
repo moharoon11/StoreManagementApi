@@ -1,6 +1,7 @@
 using Dapper;
 using SubscriptionPlatform.Api.Data;
 using SubscriptionPlatform.Api.Models;
+using SubscriptionPlatform.Core;
 
 namespace SubscriptionPlatform.Api.Repositories;
 
@@ -56,10 +57,11 @@ public sealed class CatalogRepository(ConnectionFactory connections)
     public async Task<object> CreateCustomerAsync(Guid appId, CustomerRequest request)
     {
         var id = Guid.NewGuid();
+        var createdAt = IndiaTime.Now;
         await using var db = connections.Create();
         await db.ExecuteAsync(
-            "INSERT INTO customers(id,application_id,external_id,email,created_utc) VALUES(@id,@appId,@ExternalId,@Email,UTC_TIMESTAMP(6)) ON DUPLICATE KEY UPDATE email=COALESCE(VALUES(email),email)",
-            new { id, appId, request.ExternalId, request.Email });
+            "INSERT INTO customers(id,application_id,external_id,email,created_utc) VALUES(@id,@appId,@ExternalId,@Email,@createdAt) ON DUPLICATE KEY UPDATE email=COALESCE(VALUES(email),email)",
+            new { id, appId, request.ExternalId, request.Email, createdAt });
         return await db.QuerySingleAsync(
             "SELECT id,external_id ExternalId,email FROM customers WHERE application_id=@appId AND external_id=@ExternalId",
             new { appId, request.ExternalId });
