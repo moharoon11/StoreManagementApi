@@ -6,7 +6,6 @@ using MySqlConnector;
 using NLog.Web;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Filters;
-using StoreManagement.Api.Middleware;
 using StoreManagement.Api.Repositories;
 using StoreManagement.Api.Services;
 using SubscriptionPlatform.Core;
@@ -157,7 +156,6 @@ if (app.Environment.IsDevelopment() || true) // Enable Swagger in all environmen
 
 app.UseCors("AllowAll");
 app.UseAuthentication();
-app.UseMiddleware<SubscriptionAccessMiddleware>();
 app.UseAuthorization();
 
 app.MapControllers();
