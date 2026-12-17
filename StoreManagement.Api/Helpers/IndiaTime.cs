@@ -1,4 +1,4 @@
-namespace SubscriptionPlatform.Core;
+namespace StoreManagement.Api.Helpers;
 
 /// <summary>
 /// Supplies India Standard Time wall-clock values for MySQL DATETIME columns.

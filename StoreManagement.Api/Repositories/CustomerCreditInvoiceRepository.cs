@@ -2,7 +2,7 @@ using Dapper;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Dtos;
 using StoreManagement.Api.Models;
-using SubscriptionPlatform.Core;
+using StoreManagement.Api.Helpers;
 
 namespace StoreManagement.Api.Repositories;
 

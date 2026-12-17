@@ -4,7 +4,6 @@ using StoreManagement.Api.Data;
 using StoreManagement.Api.Dtos;
 using StoreManagement.Api.Helpers;
 using StoreManagement.Api.Models;
-using SubscriptionPlatform.Core;
 
 namespace StoreManagement.Api.Repositories
 {

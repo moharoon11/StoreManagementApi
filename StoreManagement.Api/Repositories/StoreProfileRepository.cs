@@ -2,7 +2,7 @@ using Dapper;
 using NLog;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Models;
-using SubscriptionPlatform.Core;
+using StoreManagement.Api.Helpers;
 
 namespace StoreManagement.Api.Repositories
 {
