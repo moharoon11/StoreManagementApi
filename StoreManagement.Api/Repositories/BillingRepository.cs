@@ -2,6 +2,7 @@ using Dapper;
 using StoreManagement.Api.Data;
 using StoreManagement.Api.Dtos;
 using StoreManagement.Api.Models;
+using MySqlConnector;
 
 namespace StoreManagement.Api.Repositories
 {
@@ -71,8 +72,8 @@ namespace StoreManagement.Api.Repositories
                 var invoiceDate = (request.InvoiceDate ?? DateTime.UtcNow).Date;
 
                 // 3. Generate unique invoice number
-                var random = new Random();
-                var invoiceNumber = $"INV-{DateTime.UtcNow:yyyyMMdd}-{random.Next(1000, 9999)}";
+                var invoiceSequence = await GetNextInvoiceSequenceAsync(connection, transaction, userId);
+                var invoiceNumber = $"INV-{invoiceSequence}";
 
                 // 4. Create Invoice Header
                 const string insertInvoiceSql = @"
@@ -210,9 +211,8 @@ namespace StoreManagement.Api.Repositories
                 bool isReceived = amountReceived >= grandTotal;
                 decimal balanceDue = Math.Max(0m, grandTotal - amountReceived);
                 var invoiceDate = (request.InvoiceDate ?? DateTime.UtcNow).Date;
-
-                var random = new Random();
-                var invoiceNumber = $"INV-{DateTime.UtcNow:yyyyMMdd}-{random.Next(1000, 9999)}";
+                var invoiceSequence = await GetNextInvoiceSequenceAsync(connection, transaction, userId);
+                var invoiceNumber = $"INV-{invoiceSequence}";
 
                 const string insertInvoiceSql = @"
                     INSERT INTO Invoices (UserId, InvoiceNumber, CustomerName, CustomerMobileNumber, Subtotal, DiscountType, DiscountValue, DiscountAmount, GrandTotal, IsReceived, AmountReceived, BalanceDue, InvoiceDate, CreatedAt)
@@ -279,6 +279,38 @@ namespace StoreManagement.Api.Repositories
             }
         }
 
+        private static async Task<int> GetNextInvoiceSequenceAsync(
+            MySqlConnection connection,
+            MySqlTransaction transaction,
+            int userId)
+        {
+            const string ensureCounterSql = @"
+                INSERT INTO InvoiceNumberCounters (UserId, LastInvoiceNumber)
+                VALUES (@UserId, 0)
+                ON DUPLICATE KEY UPDATE LastInvoiceNumber = LastInvoiceNumber;";
+            await connection.ExecuteAsync(ensureCounterSql, new { UserId = userId }, transaction);
+
+            const string selectCounterSql = @"
+                SELECT LastInvoiceNumber
+                FROM InvoiceNumberCounters
+                WHERE UserId = @UserId
+                FOR UPDATE;";
+            var lastInvoiceNumber = await connection.QuerySingleAsync<int>(
+                selectCounterSql, new { UserId = userId }, transaction);
+            var nextInvoiceNumber = checked(lastInvoiceNumber + 1);
+
+            const string updateCounterSql = @"
+                UPDATE InvoiceNumberCounters
+                SET LastInvoiceNumber = @LastInvoiceNumber
+                WHERE UserId = @UserId;";
+            await connection.ExecuteAsync(updateCounterSql, new
+            {
+                UserId = userId,
+                LastInvoiceNumber = nextInvoiceNumber
+            }, transaction);
+
+            return nextInvoiceNumber;
+        }
         private static (string? Type, decimal Value, decimal Amount) CalculateDiscount(
             decimal subtotal, string? requestedType, decimal? requestedValue)
         {

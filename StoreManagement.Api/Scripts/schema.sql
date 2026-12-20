@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS `Favourites` (
 CREATE TABLE IF NOT EXISTS `Invoices` (
     `Id` INT AUTO_INCREMENT PRIMARY KEY,
     `UserId` INT NOT NULL,
-    `InvoiceNumber` VARCHAR(50) NOT NULL UNIQUE,
+    `InvoiceNumber` VARCHAR(50) NOT NULL,
     `CustomerName` VARCHAR(150) NOT NULL,
     `CustomerMobileNumber` VARCHAR(20) NOT NULL,
     `Subtotal` DECIMAL(18,2) NOT NULL,
@@ -97,9 +97,16 @@ CREATE TABLE IF NOT EXISTS `Invoices` (
     `CreatedAt` DATETIME DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT `fk_invoices_user` FOREIGN KEY (`UserId`) REFERENCES `Users` (`Id`) ON DELETE CASCADE,
     INDEX `idx_invoices_user_date` (`UserId`, `InvoiceDate`),
-    INDEX `idx_invoices_created_at` (`UserId`, `CreatedAt`)
+    INDEX `idx_invoices_created_at` (`UserId`, `CreatedAt`),
+    UNIQUE KEY `uq_invoices_user_invoice_number` (`UserId`, `InvoiceNumber`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Per-store sequential invoice number allocation.
+CREATE TABLE IF NOT EXISTS `InvoiceNumberCounters` (
+    `UserId` INT NOT NULL PRIMARY KEY,
+    `LastInvoiceNumber` INT NOT NULL DEFAULT 0,
+    CONSTRAINT `fk_invoicenumbercounters_user` FOREIGN KEY (`UserId`) REFERENCES `Users` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 -- 7. InvoiceItems Table
 CREATE TABLE IF NOT EXISTS `InvoiceItems` (
     `Id` INT AUTO_INCREMENT PRIMARY KEY,
