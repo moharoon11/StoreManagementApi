@@ -215,7 +215,8 @@ namespace StoreManagement.Api.Repositories
                     throw new InvalidOperationException("Amount received must be between zero and the discounted total.");
                 bool isReceived = amountReceived >= grandTotal;
                 decimal balanceDue = Math.Max(0m, grandTotal - amountReceived);
-                var invoiceDate = (request.InvoiceDate ?? DateTime.UtcNow).Date;
+                var nowIst = IndiaTime.Now;
+                var invoiceDate = (request.InvoiceDate ?? nowIst).Date;
                 var invoiceSequence = await GetNextInvoiceSequenceAsync(connection, transaction, userId);
                 var invoiceNumber = $"INV-{invoiceSequence}";
 
