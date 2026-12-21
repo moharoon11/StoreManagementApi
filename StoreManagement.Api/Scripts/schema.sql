@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS `Categories` (
     `CreatedAt` DATETIME DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `fk_categories_user` FOREIGN KEY (`UserId`) REFERENCES `Users` (`Id`) ON DELETE CASCADE,
-    INDEX `idx_categories_user` (`UserId`)
+    INDEX `idx_categories_user` (`UserId`),
+    INDEX `idx_categories_user_name` (`UserId`, `Name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 4. Products Table
@@ -65,7 +66,8 @@ CREATE TABLE IF NOT EXISTS `Products` (
     INDEX `idx_products_user` (`UserId`),
     INDEX `idx_products_category` (`CategoryId`),
     INDEX `idx_products_name` (`Name`),
-    INDEX `idx_products_solds` (`SoldsCount` DESC)
+    INDEX `idx_products_solds` (`SoldsCount` DESC),
+    INDEX `idx_products_user_created` (`UserId`, `CreatedAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 5. Favourites Table
@@ -133,7 +135,8 @@ CREATE TABLE IF NOT EXISTS `StockMovements` (
     `CreatedAt` DATETIME DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT `fk_stockmovements_user` FOREIGN KEY (`UserId`) REFERENCES `Users` (`Id`) ON DELETE CASCADE,
     CONSTRAINT `fk_stockmovements_product` FOREIGN KEY (`ProductId`) REFERENCES `Products` (`Id`) ON DELETE CASCADE,
-    INDEX `idx_stockmovements_user` (`UserId`, `ProductId`)
+    INDEX `idx_stockmovements_user` (`UserId`, `ProductId`),
+    INDEX `idx_stockmovements_user_created` (`UserId`, `CreatedAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 9. Password-reset OTPs. OTPs and reset authorizations are HMAC-SHA-256 hashes only.

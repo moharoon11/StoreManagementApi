@@ -122,7 +122,7 @@ namespace StoreManagement.Api.Repositories
                 FROM Products p
                 INNER JOIN Categories c ON p.CategoryId = c.Id
                 LEFT JOIN Favourites f ON p.Id = f.ProductId AND f.UserId = p.UserId
-                WHERE LOWER(p.Name) = LOWER(@Name) AND p.UserId = @UserId 
+                WHERE p.UserId = @UserId AND p.Name = @Name
                 LIMIT 1;";
             return await connection.QuerySingleOrDefaultAsync<Product>(sql, new { Name = name, UserId = userId });
         }

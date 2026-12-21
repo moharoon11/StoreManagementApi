@@ -30,7 +30,7 @@ namespace StoreManagement.Api.Repositories
         public async Task<Category?> GetByNameAsync(string name, int userId)
         {
             using var connection = await _dbConnectionFactory.CreateConnectionAsync();
-            const string sql = "SELECT * FROM Categories WHERE LOWER(Name) = LOWER(@Name) AND UserId = @UserId LIMIT 1;";
+            const string sql = "SELECT * FROM Categories WHERE UserId = @UserId AND Name = @Name LIMIT 1;";
             return await connection.QuerySingleOrDefaultAsync<Category>(sql, new { Name = name, UserId = userId });
         }
 
