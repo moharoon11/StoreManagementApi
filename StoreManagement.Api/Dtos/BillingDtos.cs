@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using StoreManagement.Api.Models;
 
 namespace StoreManagement.Api.Dtos
 {
@@ -86,5 +87,27 @@ namespace StoreManagement.Api.Dtos
         public string CustomerMobileNumber { get; set; } = string.Empty;
         public bool IsReceived { get; set; }
         public decimal AmountReceived { get; set; }
+    }
+
+    /// <summary>
+    /// Minimal response returned immediately after checkout. Full invoice
+    /// details remain available through GET /api/invoices/{id}.
+    /// </summary>
+    public sealed class CheckoutResponseDto
+    {
+        public int Id { get; init; }
+        public string InvoiceNumber { get; init; } = string.Empty;
+        public decimal GrandTotal { get; init; }
+        public decimal BalanceDue { get; init; }
+        public List<InvoiceItem> Items { get; init; } = new();
+
+        public static CheckoutResponseDto FromInvoice(Invoice invoice) => new()
+        {
+            Id = invoice.Id,
+            InvoiceNumber = invoice.InvoiceNumber,
+            GrandTotal = invoice.GrandTotal,
+            BalanceDue = invoice.BalanceDue,
+            Items = invoice.Items
+        };
     }
 }

@@ -34,7 +34,9 @@ namespace StoreManagement.Api.Controllers
             }
 
             var invoice = await _billingRepository.ProcessCheckoutAsync(CurrentUserId, request);
-            return Ok(ApiResponse<Invoice>.SuccessResult(invoice, "Checkout completed and invoice generated successfully."));
+            return Ok(ApiResponse<CheckoutResponseDto>.SuccessResult(
+                CheckoutResponseDto.FromInvoice(invoice),
+                "Checkout completed and invoice generated successfully."));
         }
 
         [HttpPost("manual-checkout")]
@@ -51,7 +53,9 @@ namespace StoreManagement.Api.Controllers
             }
 
             var invoice = await _billingRepository.ProcessManualCheckoutAsync(CurrentUserId, request);
-            return Ok(ApiResponse<Invoice>.SuccessResult(invoice, "Manual checkout completed and invoice generated successfully."));
+            return Ok(ApiResponse<CheckoutResponseDto>.SuccessResult(
+                CheckoutResponseDto.FromInvoice(invoice),
+                "Manual checkout completed and invoice generated successfully."));
         }
     }
 }
