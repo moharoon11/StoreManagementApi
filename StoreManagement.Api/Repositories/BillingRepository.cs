@@ -18,6 +18,9 @@ namespace StoreManagement.Api.Repositories
         public async Task<Invoice> ProcessCheckoutAsync(int userId, CheckoutRequestDto request)
         {
             using var connection = await _dbConnectionFactory.CreateConnectionAsync();
+            const string getStoreSql = "SELECT * FROM StoreProfiles WHERE UserId = @UserId LIMIT 1;";
+            var store = await connection.QuerySingleOrDefaultAsync<StoreProfile>(
+                getStoreSql, new { UserId = userId });
             using var transaction = await connection.BeginTransactionAsync();
 
             try
@@ -140,10 +143,6 @@ namespace StoreManagement.Api.Repositories
                     }, transaction);
                 }
 
-                // 6. Fetch store profile for returning complete invoice detail
-                const string getStoreSql = "SELECT * FROM StoreProfiles WHERE UserId = @UserId LIMIT 1;";
-                var store = await connection.QuerySingleOrDefaultAsync<StoreProfile>(getStoreSql, new { UserId = userId }, transaction);
-
                 await transaction.CommitAsync();
 
                 return new Invoice
@@ -177,6 +176,9 @@ namespace StoreManagement.Api.Repositories
         public async Task<Invoice> ProcessManualCheckoutAsync(int userId, ManualCheckoutRequestDto request)
         {
             using var connection = await _dbConnectionFactory.CreateConnectionAsync();
+            const string getStoreSql = "SELECT * FROM StoreProfiles WHERE UserId = @UserId LIMIT 1;";
+            var store = await connection.QuerySingleOrDefaultAsync<StoreProfile>(
+                getStoreSql, new { UserId = userId });
             using var transaction = await connection.BeginTransactionAsync();
 
             try
@@ -245,9 +247,6 @@ namespace StoreManagement.Api.Repositories
                     item.InvoiceId = invoiceId;
                     await connection.ExecuteAsync(insertItemSql, item, transaction);
                 }
-
-                const string getStoreSql = "SELECT * FROM StoreProfiles WHERE UserId = @UserId LIMIT 1;";
-                var store = await connection.QuerySingleOrDefaultAsync<StoreProfile>(getStoreSql, new { UserId = userId }, transaction);
 
                 await transaction.CommitAsync();
 
