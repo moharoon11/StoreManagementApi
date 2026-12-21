@@ -89,7 +89,6 @@ namespace StoreManagement.Api.Repositories
                 var invoiceId = await connection.ExecuteScalarAsync<int>(insertInvoiceSql, new
                 {
                     UserId = userId,
-                    InvoiceNumber = invoiceNumber,
                     CustomerName = request.CustomerName?.Trim() ?? "NO_NAME",
                     CustomerMobileNumber = request.CustomerMobileNumber.Trim(),
                     Subtotal = subtotal,
@@ -147,6 +146,20 @@ namespace StoreManagement.Api.Repositories
                         nowIst
                     }, transaction);
                 }
+
+                // Allocate the per-store number only after the invoice and stock work is complete.
+                var invoiceSequence = await GetNextInvoiceSequenceAsync(connection, transaction, userId);
+                var invoiceNumber = $"INV-{invoiceSequence}";
+                const string assignInvoiceNumberSql = @"
+                    UPDATE Invoices
+                    SET InvoiceNumber = @InvoiceNumber
+                    WHERE Id = @InvoiceId AND UserId = @UserId;";
+                await connection.ExecuteAsync(assignInvoiceNumberSql, new
+                {
+                    InvoiceNumber = invoiceNumber,
+                    InvoiceId = invoiceId,
+                    UserId = userId
+                }, transaction);
 
                 await transaction.CommitAsync();
 
@@ -230,7 +243,6 @@ namespace StoreManagement.Api.Repositories
                 var invoiceId = await connection.ExecuteScalarAsync<int>(insertInvoiceSql, new
                 {
                     UserId = userId,
-                    InvoiceNumber = invoiceNumber,
                     CustomerName = request.CustomerName?.Trim() ?? "NO_NAME",
                     CustomerMobileNumber = request.CustomerMobileNumber.Trim(),
                     Subtotal = subtotal,
@@ -254,6 +266,20 @@ namespace StoreManagement.Api.Repositories
                     item.InvoiceId = invoiceId;
                     await connection.ExecuteAsync(insertItemSql, item, transaction);
                 }
+
+                // Allocate the per-store number only after the invoice items are inserted.
+                var invoiceSequence = await GetNextInvoiceSequenceAsync(connection, transaction, userId);
+                var invoiceNumber = $"INV-{invoiceSequence}";
+                const string assignInvoiceNumberSql = @"
+                    UPDATE Invoices
+                    SET InvoiceNumber = @InvoiceNumber
+                    WHERE Id = @InvoiceId AND UserId = @UserId;";
+                await connection.ExecuteAsync(assignInvoiceNumberSql, new
+                {
+                    InvoiceNumber = invoiceNumber,
+                    InvoiceId = invoiceId,
+                    UserId = userId
+                }, transaction);
 
                 await transaction.CommitAsync();
 
@@ -290,32 +316,18 @@ namespace StoreManagement.Api.Repositories
             MySqlTransaction transaction,
             int userId)
         {
-            const string ensureCounterSql = @"
+            const string incrementCounterSql = @"
                 INSERT INTO InvoiceNumberCounters (UserId, LastInvoiceNumber)
-                VALUES (@UserId, 0)
-                ON DUPLICATE KEY UPDATE LastInvoiceNumber = LastInvoiceNumber;";
-            await connection.ExecuteAsync(ensureCounterSql, new { UserId = userId }, transaction);
+                VALUES (@UserId, 1)
+                ON DUPLICATE KEY UPDATE LastInvoiceNumber = LastInvoiceNumber + 1;";
+            await connection.ExecuteAsync(incrementCounterSql, new { UserId = userId }, transaction);
 
             const string selectCounterSql = @"
                 SELECT LastInvoiceNumber
                 FROM InvoiceNumberCounters
-                WHERE UserId = @UserId
-                FOR UPDATE;";
-            var lastInvoiceNumber = await connection.QuerySingleAsync<int>(
-                selectCounterSql, new { UserId = userId }, transaction);
-            var nextInvoiceNumber = checked(lastInvoiceNumber + 1);
-
-            const string updateCounterSql = @"
-                UPDATE InvoiceNumberCounters
-                SET LastInvoiceNumber = @LastInvoiceNumber
                 WHERE UserId = @UserId;";
-            await connection.ExecuteAsync(updateCounterSql, new
-            {
-                UserId = userId,
-                LastInvoiceNumber = nextInvoiceNumber
-            }, transaction);
-
-            return nextInvoiceNumber;
+            return await connection.QuerySingleAsync<int>(
+                selectCounterSql, new { UserId = userId }, transaction);
         }
         private static (string? Type, decimal Value, decimal Amount) CalculateDiscount(
             decimal subtotal, string? requestedType, decimal? requestedValue)
