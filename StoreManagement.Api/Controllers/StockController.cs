@@ -5,6 +5,7 @@ using StoreManagement.Api.Dtos;
 using StoreManagement.Api.Helpers;
 using StoreManagement.Api.Models;
 using StoreManagement.Api.Repositories;
+using StoreManagement.Api.Services;
 
 namespace StoreManagement.Api.Controllers
 {
@@ -15,11 +16,13 @@ namespace StoreManagement.Api.Controllers
         private static readonly Logger Logger = LogManager.GetLogger("StockController");
         private readonly IStockRepository _stockRepository;
         private readonly IProductRepository _productRepository;
+        private readonly IReadCacheService _readCache;
 
-        public StockController(IStockRepository stockRepository, IProductRepository productRepository)
+        public StockController(IStockRepository stockRepository, IProductRepository productRepository, IReadCacheService readCache)
         {
             _stockRepository = stockRepository;
             _productRepository = productRepository;
+            _readCache = readCache;
         }
 
         [HttpGet("movements")]
@@ -46,6 +49,7 @@ namespace StoreManagement.Api.Controllers
             }
 
             await _stockRepository.AdjustStockAsync(CurrentUserId, dto.ProductId, dto.QuantityChanged, dto.Reason);
+            _readCache.RemoveForUser(CurrentUserId);
             var updatedProduct = await _productRepository.GetByIdAsync(dto.ProductId, CurrentUserId);
 
             return Ok(ApiResponse<Product>.SuccessResult(updatedProduct!, "Stock adjusted successfully."));

@@ -19,17 +19,20 @@ namespace StoreManagement.Api.Controllers
         private readonly IProductRepository _productRepository;
         private readonly ICategoryRepository _categoryRepository;
         private readonly IStockRepository _stockRepository;
+        private readonly IReadCacheService _readCache;
 
         public BillUploadController(
             IGeminiVisionService geminiVisionService,
             IProductRepository productRepository,
             ICategoryRepository categoryRepository,
-            IStockRepository stockRepository)
+            IStockRepository stockRepository,
+            IReadCacheService readCache)
         {
             _geminiVisionService = geminiVisionService;
             _productRepository = productRepository;
             _categoryRepository = categoryRepository;
             _stockRepository = stockRepository;
+            _readCache = readCache;
         }
 
         [HttpPost("extract-bill")]
@@ -177,6 +180,8 @@ namespace StoreManagement.Api.Controllers
                     successCount++;
                 }
             }
+
+            if (successCount > 0) _readCache.RemoveForUser(CurrentUserId);
 
             return Ok(ApiResponse.SuccessResult($"{successCount} items from the bill were successfully added to inventory."));
         }

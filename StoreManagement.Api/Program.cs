@@ -28,6 +28,9 @@ if (!Guid.TryParse(builder.Configuration["SubscriptionPlatform:ApplicationId"], 
 
 var dataSource = new MySqlDataSource(connectionString);
 builder.Services.AddSingleton(dataSource);
+builder.Services.AddMemoryCache(options => options.SizeLimit = 2048);
+builder.Services.AddSingleton<ReadCacheService>();
+builder.Services.AddSingleton<IReadCacheService>(sp => sp.GetRequiredService<ReadCacheService>());
 builder.Services.AddScoped<IDbConnectionFactory, DbConnectionFactory>();
 builder.Services.AddScoped<ControllerLoggingFilter>();
 

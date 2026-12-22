@@ -16,18 +16,22 @@ namespace StoreManagement.Api.Controllers
         private static readonly Logger Logger = LogManager.GetLogger("CategoriesController");
         private readonly ICategoryRepository _categoryRepository;
         private readonly ICloudinaryService _cloudinaryService;
+        private readonly IReadCacheService _readCache;
 
-        public CategoriesController(ICategoryRepository categoryRepository, ICloudinaryService cloudinaryService)
+        public CategoriesController(ICategoryRepository categoryRepository, ICloudinaryService cloudinaryService, IReadCacheService readCache)
         {
             _categoryRepository = categoryRepository;
             _cloudinaryService = cloudinaryService;
+            _readCache = readCache;
         }
 
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
             Logger.Debug("GetAll started.");
-            var categories = await _categoryRepository.GetAllByUserIdAsync(CurrentUserId);
+            var categories = await _readCache.GetOrCreateAsync(
+                CurrentUserId, $"categories:{CurrentUserId}", TimeSpan.FromMinutes(5),
+                () => _categoryRepository.GetAllByUserIdAsync(CurrentUserId));
             return Ok(ApiResponse<IEnumerable<Category>>.SuccessResult(categories, "Categories retrieved."));
         }
 
@@ -73,6 +77,7 @@ namespace StoreManagement.Api.Controllers
             };
 
             var id = await _categoryRepository.CreateCategoryAsync(category);
+            _readCache.RemoveForUser(CurrentUserId);
             var created = await _categoryRepository.GetByIdAsync(id, CurrentUserId);
 
             return CreatedAtAction(nameof(GetById), new { id = id }, ApiResponse<Category>.SuccessResult(created!, "Category created successfully."));
@@ -103,6 +108,7 @@ namespace StoreManagement.Api.Controllers
             category.ImageUrl = imageUrl;
 
             var updated = await _categoryRepository.UpdateCategoryAsync(category);
+            if (updated) _readCache.RemoveForUser(CurrentUserId);
             if (!updated)
             {
                 return BadRequest(ApiResponse.ErrorResult("Failed to update category."));
@@ -125,6 +131,7 @@ namespace StoreManagement.Api.Controllers
             try
             {
                 var deleted = await _categoryRepository.DeleteCategoryAsync(id, CurrentUserId);
+            if (deleted) _readCache.RemoveForUser(CurrentUserId);
                 if (!deleted)
                 {
                     return BadRequest(ApiResponse.ErrorResult("Could not delete category."));

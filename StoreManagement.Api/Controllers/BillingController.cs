@@ -5,6 +5,7 @@ using StoreManagement.Api.Dtos;
 using StoreManagement.Api.Helpers;
 using StoreManagement.Api.Models;
 using StoreManagement.Api.Repositories;
+using StoreManagement.Api.Services;
 
 namespace StoreManagement.Api.Controllers
 {
@@ -14,10 +15,12 @@ namespace StoreManagement.Api.Controllers
     {
         private static readonly Logger Logger = LogManager.GetLogger("BillingController");
         private readonly IBillingRepository _billingRepository;
+        private readonly IReadCacheService _readCache;
 
-        public BillingController(IBillingRepository billingRepository)
+        public BillingController(IBillingRepository billingRepository, IReadCacheService readCache)
         {
             _billingRepository = billingRepository;
+            _readCache = readCache;
         }
 
         [HttpPost("checkout")]
@@ -34,6 +37,7 @@ namespace StoreManagement.Api.Controllers
             }
 
             var invoice = await _billingRepository.ProcessCheckoutAsync(CurrentUserId, request);
+            _readCache.RemoveForUser(CurrentUserId);
             return Ok(ApiResponse<CheckoutResponseDto>.SuccessResult(
                 CheckoutResponseDto.FromInvoice(invoice),
                 "Checkout completed and invoice generated successfully."));
@@ -53,6 +57,7 @@ namespace StoreManagement.Api.Controllers
             }
 
             var invoice = await _billingRepository.ProcessManualCheckoutAsync(CurrentUserId, request);
+            _readCache.RemoveForUser(CurrentUserId);
             return Ok(ApiResponse<CheckoutResponseDto>.SuccessResult(
                 CheckoutResponseDto.FromInvoice(invoice),
                 "Manual checkout completed and invoice generated successfully."));

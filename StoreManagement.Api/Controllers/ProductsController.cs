@@ -18,24 +18,30 @@ namespace StoreManagement.Api.Controllers
         private readonly ICategoryRepository _categoryRepository;
         private readonly IStockRepository _stockRepository;
         private readonly ICloudinaryService _cloudinaryService;
+        private readonly IReadCacheService _readCache;
 
         public ProductsController(
             IProductRepository productRepository, 
             ICategoryRepository categoryRepository,
             IStockRepository stockRepository,
-            ICloudinaryService cloudinaryService)
+            ICloudinaryService cloudinaryService,
+            IReadCacheService readCache)
         {
             _productRepository = productRepository;
             _categoryRepository = categoryRepository;
             _stockRepository = stockRepository;
             _cloudinaryService = cloudinaryService;
+            _readCache = readCache;
         }
 
         [HttpGet]
         public async Task<IActionResult> GetFiltered([FromQuery] ProductFilterDto filter)
         {
             Logger.Debug("GetFiltered started.");
-            var result = await _productRepository.GetFilteredProductsAsync(CurrentUserId, filter);
+            var cacheKey = $"products:{CurrentUserId}:{filter.PageNumber}:{filter.PageSize}:{filter.CategoryId}:{filter.SearchTerm}:{filter.MinPrice}:{filter.MaxPrice}:{filter.IsFavourite}:{filter.SortByMostSold}";
+            var result = await _readCache.GetOrCreateAsync(
+                CurrentUserId, cacheKey, TimeSpan.FromMinutes(3),
+                () => _productRepository.GetFilteredProductsAsync(CurrentUserId, filter));
             return Ok(ApiResponse<PagedResponse<Product>>.SuccessResult(result, "Products retrieved successfully."));
         }
 
@@ -121,6 +127,7 @@ namespace StoreManagement.Api.Controllers
             };
 
             var id = await _productRepository.CreateProductAsync(product);
+            _readCache.RemoveForUser(CurrentUserId);
 
             // Log initial stock movement if > 0
             if (dto.StockQuantity > 0)
@@ -182,6 +189,7 @@ namespace StoreManagement.Api.Controllers
             // negative stock cannot partially save an edit.
             existingProduct.StockQuantity = dto.StockQuantity;
             var updated = await _productRepository.UpdateProductAsync(existingProduct);
+            if (updated) _readCache.RemoveForUser(CurrentUserId);
             if (!updated)
             {
                 return BadRequest(ApiResponse.ErrorResult("Failed to update product."));
@@ -202,6 +210,7 @@ namespace StoreManagement.Api.Controllers
             }
 
             var deleted = await _productRepository.DeleteProductAsync(id, CurrentUserId);
+            if (deleted) _readCache.RemoveForUser(CurrentUserId);
             if (!deleted)
             {
                 return BadRequest(ApiResponse.ErrorResult("Could not delete product."));
@@ -226,6 +235,7 @@ namespace StoreManagement.Api.Controllers
             }
 
             await _stockRepository.AdjustStockAsync(CurrentUserId, id, dto.QuantityChanged, dto.Reason);
+            _readCache.RemoveForUser(CurrentUserId);
             var updatedProduct = await _productRepository.GetByIdAsync(id, CurrentUserId);
 
             return Ok(ApiResponse<Product>.SuccessResult(updatedProduct!, "Product stock updated successfully."));

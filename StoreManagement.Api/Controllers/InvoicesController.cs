@@ -14,10 +14,12 @@ namespace StoreManagement.Api.Controllers
     {
         private static readonly Logger Logger = LogManager.GetLogger("InvoicesController");
         private readonly IInvoiceRepository _invoiceRepository;
+        private readonly IReadCacheService _readCache;
 
-        public InvoicesController(IInvoiceRepository invoiceRepository)
+        public InvoicesController(IInvoiceRepository invoiceRepository, IReadCacheService readCache)
         {
             _invoiceRepository = invoiceRepository;
+            _readCache = readCache;
         }
 
         [HttpGet]
@@ -28,7 +30,10 @@ namespace StoreManagement.Api.Controllers
             [FromQuery] DateTime? toDate = null)
         {
             Logger.Debug("GetInvoiceHistory started. PageNumber: {0}, PageSize: {1}", pageNumber, pageSize);
-            var history = await _invoiceRepository.GetInvoiceHistoryAsync(CurrentUserId, pageNumber, pageSize, fromDate, toDate);
+            var cacheKey = $"invoices:{CurrentUserId}:{pageNumber}:{pageSize}:{fromDate:o}:{toDate:o}";
+            var history = await _readCache.GetOrCreateAsync(
+                CurrentUserId, cacheKey, TimeSpan.FromMinutes(2),
+                () => _invoiceRepository.GetInvoiceHistoryAsync(CurrentUserId, pageNumber, pageSize, fromDate, toDate));
             return Ok(ApiResponse<PagedResponse<Invoice>>.SuccessResult(history, "Invoice history retrieved."));
         }
 
@@ -36,7 +41,9 @@ namespace StoreManagement.Api.Controllers
         public async Task<IActionResult> GetById(int id)
         {
             Logger.Debug("GetById started. InvoiceId: {0}", id);
-            var invoice = await _invoiceRepository.GetByIdAsync(id, CurrentUserId);
+            var invoice = await _readCache.GetOrCreateAsync(
+                CurrentUserId, $"invoice:{CurrentUserId}:{id}", TimeSpan.FromMinutes(2),
+                () => _invoiceRepository.GetByIdAsync(id, CurrentUserId));
             if (invoice == null)
             {
                 return NotFound(ApiResponse.ErrorResult("Invoice not found."));
@@ -63,6 +70,7 @@ namespace StoreManagement.Api.Controllers
             }
 
             var updated = await _invoiceRepository.UpdateInvoiceAsync(id, CurrentUserId, dto);
+            if (updated) _readCache.RemoveForUser(CurrentUserId);
             if (!updated)
             {
                 return NotFound(ApiResponse.ErrorResult("Invoice not found or update failed."));
@@ -76,6 +84,7 @@ namespace StoreManagement.Api.Controllers
         {
             Logger.Debug("Delete invoice started. InvoiceId: {0}", id);
             var deleted = await _invoiceRepository.DeleteInvoiceAsync(id, CurrentUserId);
+            if (deleted) _readCache.RemoveForUser(CurrentUserId);
             if (!deleted)
             {
                 return NotFound(ApiResponse.ErrorResult("Invoice not found or delete failed."));

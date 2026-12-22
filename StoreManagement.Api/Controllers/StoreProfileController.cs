@@ -16,18 +16,22 @@ namespace StoreManagement.Api.Controllers
         private static readonly Logger Logger = LogManager.GetLogger("StoreProfileController");
         private readonly IStoreProfileRepository _storeProfileRepository;
         private readonly ICloudinaryService _cloudinaryService;
+        private readonly IReadCacheService _readCache;
 
-        public StoreProfileController(IStoreProfileRepository storeProfileRepository, ICloudinaryService cloudinaryService)
+        public StoreProfileController(IStoreProfileRepository storeProfileRepository, ICloudinaryService cloudinaryService, IReadCacheService readCache)
         {
             _storeProfileRepository = storeProfileRepository;
             _cloudinaryService = cloudinaryService;
+            _readCache = readCache;
         }
 
         [HttpGet]
         public async Task<IActionResult> GetProfile()
         {
             Logger.Debug("GetProfile started.");
-            var profile = await _storeProfileRepository.GetByUserIdAsync(CurrentUserId);
+            var profile = await _readCache.GetOrCreateAsync(
+                CurrentUserId, $"profile:{CurrentUserId}", TimeSpan.FromMinutes(10),
+                () => _storeProfileRepository.GetByUserIdAsync(CurrentUserId));
             if (profile == null)
             {
                 return NotFound(ApiResponse.ErrorResult("Store profile not created yet."));
@@ -70,6 +74,7 @@ namespace StoreManagement.Api.Controllers
             };
 
             await _storeProfileRepository.CreateOrUpdateProfileAsync(profile);
+            _readCache.RemoveForUser(CurrentUserId);
             var updatedProfile = await _storeProfileRepository.GetByUserIdAsync(CurrentUserId);
 
             return Ok(ApiResponse<StoreProfile>.SuccessResult(updatedProfile!, "Store profile saved successfully."));
