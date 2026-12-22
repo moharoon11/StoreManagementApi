@@ -12,7 +12,7 @@ namespace StoreManagement.Api.Repositories
 
     public interface IInvoiceRepository
     {
-        Task<PagedResponse<Invoice>> GetInvoiceHistoryAsync(int userId, int pageNumber = 1, int pageSize = 10, DateTime? fromDate = null, DateTime? toDate = null);
+        Task<PagedResponse<Invoice>> GetInvoiceHistoryAsync(int userId, int pageNumber = 1, int pageSize = 20, DateTime? fromDate = null, DateTime? toDate = null);
         Task<Invoice?> GetByIdAsync(int id, int userId);
         Task<InvoiceSummaryDto> GetInvoiceSummaryAsync(int userId, DateTime? fromDate = null, DateTime? toDate = null);
         Task<bool> UpdateInvoiceAsync(int id, int userId, Dtos.UpdateInvoiceDto dto);

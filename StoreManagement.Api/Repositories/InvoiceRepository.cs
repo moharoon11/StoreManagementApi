@@ -14,7 +14,7 @@ namespace StoreManagement.Api.Repositories
             _dbConnectionFactory = dbConnectionFactory;
         }
 
-        public async Task<PagedResponse<Invoice>> GetInvoiceHistoryAsync(int userId, int pageNumber = 1, int pageSize = 10, DateTime? fromDate = null, DateTime? toDate = null)
+        public async Task<PagedResponse<Invoice>> GetInvoiceHistoryAsync(int userId, int pageNumber = 1, int pageSize = 20, DateTime? fromDate = null, DateTime? toDate = null)
         {
             using var connection = await _dbConnectionFactory.CreateConnectionAsync();
 

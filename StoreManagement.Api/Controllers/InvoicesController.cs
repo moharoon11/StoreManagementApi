@@ -25,10 +25,12 @@ namespace StoreManagement.Api.Controllers
         [HttpGet]
         public async Task<IActionResult> GetInvoiceHistory(
             [FromQuery] int pageNumber = 1, 
-            [FromQuery] int pageSize = 10,
+            [FromQuery] int pageSize = 20,
             [FromQuery] DateTime? fromDate = null,
             [FromQuery] DateTime? toDate = null)
         {
+            pageNumber = Math.Max(1, pageNumber);
+            pageSize = Math.Clamp(pageSize, 1, 100);
             Logger.Debug("GetInvoiceHistory started. PageNumber: {0}, PageSize: {1}", pageNumber, pageSize);
             var cacheKey = $"invoices:{CurrentUserId}:{pageNumber}:{pageSize}:{fromDate:o}:{toDate:o}";
             var history = await _readCache.GetOrCreateAsync(
