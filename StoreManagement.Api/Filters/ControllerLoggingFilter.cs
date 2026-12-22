@@ -23,18 +23,12 @@ public sealed class ControllerLoggingFilter : IAsyncActionFilter, IAsyncResultFi
         context.HttpContext.Items[StartedAtItemKey] = startedAt;
         var logger = LogManager.GetLogger(action.ControllerTypeInfo.Name);
 
-        logger.Debug(JsonSerializer.Serialize(new
-        {
-            timestampUtc = startedAt,
-            eventType = "method_entered",
-            requestId = context.HttpContext.TraceIdentifier,
-            controller = action.ControllerName,
-            methodName = action.ActionName,
-            httpMethod = context.HttpContext.Request.Method,
-            path = context.HttpContext.Request.Path.Value,
-            payload = BuildPayload(context.ActionArguments),
-            reason = "Controller action started."
-        }));
+        logger.Debug("{0} | Received request | request_id: {1}, http_method: {2}, path: {3}, payload: {4}",
+            action.ActionName,
+            context.HttpContext.TraceIdentifier,
+            context.HttpContext.Request.Method,
+            context.HttpContext.Request.Path.Value,
+            System.Text.Json.JsonSerializer.Serialize(BuildPayload(context.ActionArguments)));
 
         var executed = await next();
         if (executed.Exception is not null && !executed.ExceptionHandled)
@@ -60,48 +54,22 @@ public sealed class ControllerLoggingFilter : IAsyncActionFilter, IAsyncResultFi
             : (double?)null;
 
         var succeeded = statusCode < StatusCodes.Status400BadRequest;
-        var message = JsonSerializer.Serialize(new
-        {
-            timestampUtc = DateTimeOffset.UtcNow,
-            eventType = "method_finished",
-            requestId = context.HttpContext.TraceIdentifier,
-            controller = action.ControllerName,
-            methodName = action.ActionName,
-            responseStatus = statusCode,
-            outcome = succeeded ? "succeeded" : "failed",
-            durationMs,
-            reason = succeeded
-                ? "Action completed with a successful HTTP response."
-                : $"Action completed with HTTP {statusCode}."
-        });
-
         var logger = LogManager.GetLogger(action.ControllerTypeInfo.Name);
         if (succeeded)
         {
-            logger.Info(message);
+            logger.Info("{0} | Request completed | status: {1}, duration_ms: {2}", action.ActionName, statusCode, durationMs);
         }
         else
         {
-            logger.Error(message);
+            logger.Error("{0} | Request failed | status: {1}, duration_ms: {2}", action.ActionName, statusCode, durationMs);
         }
     }
 
     public static void WriteFailure(HttpContext context, ControllerActionDescriptor action, Exception exception, int statusCode)
     {
-        var message = JsonSerializer.Serialize(new
-        {
-            timestampUtc = DateTimeOffset.UtcNow,
-            eventType = "method_failed",
-            requestId = context.TraceIdentifier,
-            controller = action.ControllerName,
-            methodName = action.ActionName,
-            responseStatus = statusCode,
-            outcome = "failed",
-            reason = exception.Message,
-            exceptionType = exception.GetType().Name
-        });
-
-        LogManager.GetLogger(action.ControllerTypeInfo.Name).Error(exception, message);
+        LogManager.GetLogger(action.ControllerTypeInfo.Name).Error(exception,
+            "{0} | Request exception | request_id: {1}, status: {2}, exception_type: {3}, reason: {4}",
+            action.ActionName, context.TraceIdentifier, statusCode, exception.GetType().Name, exception.Message);
     }
 
     private static object BuildPayload(IDictionary<string, object?> actionArguments) =>

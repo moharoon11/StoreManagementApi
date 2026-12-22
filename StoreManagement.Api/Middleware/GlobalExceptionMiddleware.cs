@@ -32,19 +32,10 @@ namespace StoreManagement.Api.Middleware
                 if (context.Items[ControllerLoggingFilter.FailureLoggedItemKey] is not true &&
                     context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action)
                 {
-                    var message = JsonSerializer.Serialize(new
-                    {
-                        timestampUtc = DateTimeOffset.UtcNow,
-                        eventType = "method_failed",
-                        requestId = context.TraceIdentifier,
-                        controller = action.ControllerName,
-                        methodName = action.ActionName,
-                        responseStatus = (int)response.StatusCode,
-                        outcome = "failed",
-                        reason = ex.Message,
-                        exceptionType = ex.GetType().Name
-                    });
-                    LogManager.GetLogger(action.ControllerTypeInfo.Name).Error(ex, message);
+                    LogManager.GetLogger(action.ControllerTypeInfo.Name).Error(ex,
+                        "{0} | Request exception | request_id: {1}, status: {2}, exception_type: {3}, reason: {4}",
+                        action.ActionName, context.TraceIdentifier, (int)response.StatusCode,
+                        ex.GetType().Name, ex.Message);
                 }
 
                 await HandleExceptionAsync(context, response);
