@@ -74,6 +74,10 @@ namespace StoreManagement.Api.Repositories
                 LIMIT 5;";
 
             var recentInvoices = (await connection.QueryAsync<RecentInvoiceDto>(recentInvoicesSql, parameters)).ToList();
+            foreach (var inv in recentInvoices)
+            {
+                inv.CreatedAt = DateTime.SpecifyKind(inv.CreatedAt, DateTimeKind.Utc);
+            }
 
             // 6. Stock Overview
             const string stockOverviewSql = @"
