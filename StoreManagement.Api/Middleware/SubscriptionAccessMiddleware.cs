@@ -29,9 +29,15 @@ public sealed class SubscriptionAccessMiddleware(RequestDelegate next, ILogger<S
                 (access.ValueKind == JsonValueKind.True || access.ValueKind == JsonValueKind.Number && access.GetInt32() == 1);
             if (!hasAccess)
             {
+                if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+                {
+                    await next(context);
+                    return;
+                }
+
                 context.Response.StatusCode = StatusCodes.Status402PaymentRequired;
                 context.Response.ContentType = "application/json";
-                await context.Response.WriteAsJsonAsync(new { success = false, message = "An active subscription or free trial is required.", code = "subscription_required" }, context.RequestAborted);
+                await context.Response.WriteAsJsonAsync(new { success = false, message = "Your subscription has ended. Please renew your plan to add or edit records.", code = "subscription_required" }, context.RequestAborted);
                 return;
             }
         }

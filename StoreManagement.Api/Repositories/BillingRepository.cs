@@ -77,7 +77,7 @@ namespace StoreManagement.Api.Repositories
                 // 4. Create Invoice Header
                 const string insertInvoiceSql = @"
                     INSERT INTO Invoices (UserId, InvoiceNumber, CustomerName, CustomerMobileNumber, Subtotal, DiscountType, DiscountValue, DiscountAmount, GrandTotal, IsReceived, AmountReceived, BalanceDue, InvoiceDate, CreatedAt)
-                    VALUES (@UserId, CONCAT('TMP-', UUID()), @CustomerName, @CustomerMobileNumber, @Subtotal, @DiscountType, @DiscountValue, @DiscountAmount, @GrandTotal, @IsReceived, @AmountReceived, @BalanceDue, @InvoiceDate, NOW());
+                    VALUES (@UserId, CONCAT('TMP-', UUID()), @CustomerName, @CustomerMobileNumber, @Subtotal, @DiscountType, @DiscountValue, @DiscountAmount, @GrandTotal, @IsReceived, @AmountReceived, @BalanceDue, @InvoiceDate, UTC_TIMESTAMP());
                     SELECT LAST_INSERT_ID();";
 
                 var invoiceId = await connection.ExecuteScalarAsync<int>(insertInvoiceSql, new
@@ -105,12 +105,12 @@ namespace StoreManagement.Api.Repositories
                     UPDATE Products 
                     SET StockQuantity = StockQuantity - @Quantity, 
                         SoldsCount = SoldsCount + @Quantity, 
-                        UpdatedAt = NOW() 
+                        UpdatedAt = UTC_TIMESTAMP() 
                     WHERE Id = @ProductId AND UserId = @UserId;";
 
                 const string insertStockMovementSql = @"
                     INSERT INTO StockMovements (UserId, ProductId, PreviousQuantity, QuantityChanged, NewQuantity, Reason, CreatedAt)
-                    VALUES (@UserId, @ProductId, @PreviousQuantity, @QuantityChanged, @NewQuantity, 'SALE', NOW());";
+                    VALUES (@UserId, @ProductId, @PreviousQuantity, @QuantityChanged, @NewQuantity, 'SALE', UTC_TIMESTAMP());";
 
                 foreach (var item in invoiceItems)
                 {
@@ -225,7 +225,7 @@ namespace StoreManagement.Api.Repositories
 
                 const string insertInvoiceSql = @"
                     INSERT INTO Invoices (UserId, InvoiceNumber, CustomerName, CustomerMobileNumber, Subtotal, DiscountType, DiscountValue, DiscountAmount, GrandTotal, IsReceived, AmountReceived, BalanceDue, InvoiceDate, CreatedAt)
-                    VALUES (@UserId, CONCAT('TMP-', UUID()), @CustomerName, @CustomerMobileNumber, @Subtotal, @DiscountType, @DiscountValue, @DiscountAmount, @GrandTotal, @IsReceived, @AmountReceived, @BalanceDue, @InvoiceDate, NOW());
+                    VALUES (@UserId, CONCAT('TMP-', UUID()), @CustomerName, @CustomerMobileNumber, @Subtotal, @DiscountType, @DiscountValue, @DiscountAmount, @GrandTotal, @IsReceived, @AmountReceived, @BalanceDue, @InvoiceDate, UTC_TIMESTAMP());
                     SELECT LAST_INSERT_ID();";
 
                 var invoiceId = await connection.ExecuteScalarAsync<int>(insertInvoiceSql, new

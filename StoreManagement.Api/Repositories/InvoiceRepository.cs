@@ -25,13 +25,13 @@ namespace StoreManagement.Api.Repositories
             if (fromDate.HasValue)
             {
                 whereClauses.Add("CreatedAt >= @FromDate");
-                parameters.Add("FromDate", fromDate.Value);
+                parameters.Add("FromDate", fromDate.Value.Kind == DateTimeKind.Local ? fromDate.Value.ToUniversalTime() : fromDate.Value);
             }
 
             if (toDate.HasValue)
             {
                 whereClauses.Add("CreatedAt <= @ToDate");
-                parameters.Add("ToDate", toDate.Value);
+                parameters.Add("ToDate", toDate.Value.Kind == DateTimeKind.Local ? toDate.Value.ToUniversalTime() : toDate.Value);
             }
 
             var whereSql = string.Join(" AND ", whereClauses);
@@ -50,6 +50,11 @@ namespace StoreManagement.Api.Repositories
                 LIMIT @PageSize OFFSET @Offset;";
 
             var invoices = (await connection.QueryAsync<Invoice>(invoicesSql, parameters)).ToList();
+
+            foreach (var inv in invoices)
+            {
+                inv.CreatedAt = DateTime.SpecifyKind(inv.CreatedAt, DateTimeKind.Utc);
+            }
 
             if (invoices.Any())
             {
@@ -83,6 +88,8 @@ namespace StoreManagement.Api.Repositories
 
             if (invoice == null) return null;
 
+            invoice.CreatedAt = DateTime.SpecifyKind(invoice.CreatedAt, DateTimeKind.Utc);
+
             const string itemsSql = "SELECT * FROM InvoiceItems WHERE InvoiceId = @InvoiceId;";
             var items = await connection.QueryAsync<InvoiceItem>(itemsSql, new { InvoiceId = id });
             invoice.Items = items.ToList();
@@ -105,13 +112,13 @@ namespace StoreManagement.Api.Repositories
             if (fromDate.HasValue)
             {
                 whereClauses.Add("CreatedAt >= @FromDate");
-                parameters.Add("FromDate", fromDate.Value);
+                parameters.Add("FromDate", fromDate.Value.Kind == DateTimeKind.Local ? fromDate.Value.ToUniversalTime() : fromDate.Value);
             }
 
             if (toDate.HasValue)
             {
                 whereClauses.Add("CreatedAt <= @ToDate");
-                parameters.Add("ToDate", toDate.Value);
+                parameters.Add("ToDate", toDate.Value.Kind == DateTimeKind.Local ? toDate.Value.ToUniversalTime() : toDate.Value);
             }
 
             var whereSql = string.Join(" AND ", whereClauses);
