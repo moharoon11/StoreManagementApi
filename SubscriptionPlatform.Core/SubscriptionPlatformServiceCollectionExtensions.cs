@@ -20,7 +20,6 @@ public static class SubscriptionPlatformServiceCollectionExtensions
         services.AddScoped<SubscriptionService>();
         services.AddScoped<PaymentService>();
         services.AddScoped<StoreSubscriptionService>();
-        services.AddHostedService<SubscriptionMaintenanceWorker>();
         return services;
     }
 }

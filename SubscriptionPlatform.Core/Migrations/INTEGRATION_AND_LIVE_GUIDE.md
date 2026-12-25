@@ -29,9 +29,9 @@ Application data is separated by `application_id`, so each integration sees its 
 | Folder/file | Responsibility |
 |---|---|
 | `Controllers/` | MVC route definitions, auth policies, request/response mapping, HTTP status codes. One controller per file. |
-| `Services/` | Business rules, Razorpay operations, background expiry work, health checks, and exception logging. |
+| `Services/` | Business rules, Razorpay operations, health checks, and exception logging. |
 | `Repositories/` | Dapper SQL, tenant-scoped queries, and database transaction boundaries. |
-| `../` | The `SubscriptionPlatform.Core` class library project, containing the shared Dapper repositories, subscription/payment services, Razorpay integration, maintenance worker, and this `Migrations/` folder. The main StoreManagement API references this project directly. |
+| `../` | The `SubscriptionPlatform.Core` class library project, containing the shared Dapper repositories, subscription/payment services, Razorpay integration, and this `Migrations/` folder. The main StoreManagement API references this project directly. |
 | `Models/Requests.cs` | Request and response contracts used by controller/service methods. |
 | `Data/ConnectionFactory.cs` | MySQL connection creation from configuration. |
 | `Migrations/001_initial.sql` | Initial MySQL schema: database, tables, keys, indexes, and foreign keys. |
@@ -226,7 +226,7 @@ The service computes HMAC-SHA256 for `order_id|payment_id` using the configured 
 
 ### `POST /api/v1/payments/failure` — release a failed checkout attempt
 
-Requires an application bearer token. The trusted integrating backend sends `{ "paymentId": "<platform-payment-guid>", "orderId": "order_...", "externalCustomerId": "<its-own-user-id>" }` after the checkout SDK reports failure. The API verifies application ownership, external customer ownership, and the exact stored order, then closes the failed pending term so the customer may retry. It never changes a paid payment. Returns `200` if recorded or `409` when the payment is no longer pending/matching. An order abandoned without a callback expires after 30 minutes.
+Requires an application bearer token. The trusted integrating backend sends `{ "paymentId": "<platform-payment-guid>", "orderId": "order_...", "externalCustomerId": "<its-own-user-id>" }` after the checkout SDK reports failure. The API verifies application ownership, external customer ownership, and the exact stored order, then closes the failed pending term so the customer may retry. It never changes a paid payment. Returns `200` if recorded or `409` when the payment is no longer pending/matching. An abandoned order remains pending until the customer starts another purchase, which closes the old order.
 
 ### `GET /api/v1/payments` — list payment history
 
@@ -281,7 +281,7 @@ This is an operator checklist, not a claim that deployment has already been perf
    dotnet publish SubscriptionPlatform.Api/SubscriptionPlatform.Api.csproj --configuration Release --output ./publish
    ```
 
-   Use the hosting provider's managed process/container orchestration. Run multiple API instances only after verifying the hosted expiry worker's multi-instance behavior and making its work safely coordinated; currently each instance executes its own expiry loop.
+   Use the hosting provider's managed process/container orchestration. Subscription expiry is evaluated during access checks and purchase attempts; there is no periodic expiry worker.
 
 6. Terminate TLS at a trusted load balancer/reverse proxy. Configure forwarded headers correctly for the chosen proxy and ensure direct untrusted requests cannot spoof forwarded IP/scheme values. Restrict inbound routes to intended HTTP(S) traffic; the webhook must be publicly reachable over HTTPS.
 7. Configure probes: `/health/live` for process liveness and `/health/ready` for database readiness. Alert on repeated readiness failures, 5xx rate, Razorpay order errors, webhook failures/delay, and payment/subscription state mismatches.
@@ -304,8 +304,8 @@ The items below are real gaps in the checked-in implementation, not optional set
 
 1. **Validate callback and webhook payment reconciliation in test mode.** Both paths fetch provider state before activation and compare order, amount, and currency. Exercise captured, delayed, duplicate, and mismatched events against the configured merchant account before launch.
 2. **Make webhook transitions trustworthy and replay-safe.** Verify against raw request bytes, validate event shape, reconcile amount/currency/payment/order/account, handle capture versus authorization correctly, and persist processing state/errors for durable retries. Ensure out-of-order events cannot regress a final state. The current event table records deduplication but does not implement a durable retry queue or complete reconciliation.
-3. **Implement actual recurring billing.** Schedule and create renewal charges/orders, retry failed renewals with idempotency, reconcile provider events, and support dunning/grace/cancellation transitions. The current worker only expires local periods; it does not charge renewals.
-4. **Implement cancellation semantics.** Make `cancel_at_period_end` cause the correct status transition at the end date and ensure no future renewal is charged. Current cancellation is a flag and the worker expires periods without checking that flag.
+3. **Implement actual recurring billing.** Schedule and create renewal charges/orders, retry failed renewals with idempotency, reconcile provider events, and support dunning/grace/cancellation transitions. Fixed-term access currently ends at its stored timestamp; it does not charge renewals.
+4. **Implement cancellation semantics.** Make `cancel_at_period_end` cause the correct status transition at the end date and ensure no future renewal is charged. Current cancellation is a flag.
 5. **Implement refunds and invoices.** Add provider refund requests, idempotency, partial/full refund state reconciliation, refund webhook handling, invoice numbering/tax rules where applicable, and tenant-scoped admin/customer read routes. None are implemented here.
 6. **Implement customer authorization and entitlements.** Add a secure customer auth/ownership design or make the integrating backend's server credential contract explicit, then enforce feature/limit data in a reliable usage ledger. JSON feature/limit values are stored only today.
 7. **Implement credential rotation and revocation.** Add application key versioning/rotation, immediate token revocation or short-lived token checks, admin credential lifecycle/audit, and bootstrap admin rotation. Current app key has no rotate endpoint and already-issued JWTs remain valid until expiry.
@@ -341,7 +341,9 @@ All routes below are under the Store API `/api` base and require the Store API's
 | `POST /subscription/failure` | Records a failed Checkout attempt against the current Store user and order so the customer can try another term/order. It cannot mark a paid payment failed. |
 | `POST /subscription/webhook/razorpay` | Public Razorpay webhook receiver hosted by StoreManagement API. It passes the signed event to the Core library for signature verification, provider reconciliation, and duplicate suppression. |
 
-The Flutter app opens Razorpay Checkout with the Core library's returned Key ID, order ID, amount in minor units, and currency. A client success callback by itself does not unlock the application. Failed checkout callbacks are reported so the customer can retry; an order abandoned without a callback expires after 30 minutes. The Store API applies an access check to protected business routes and returns HTTP `402` when there is no valid trial or paid term; login, profile setup, health, and subscription routes remain available. Subscription database/provider errors fail closed for protected routes with HTTP `503`.
+The Flutter app opens Razorpay Checkout with the Core library's returned Key ID, order ID, amount in minor units, and currency. A client success callback by itself does not unlock the application. Failed checkout callbacks are reported so the customer can retry. If checkout is abandoned, starting another purchase closes the old pending order and creates the selected plan's order. The Store API applies an access check to protected business routes and returns HTTP `402` when there is no valid trial or paid term; an expired row is marked `expired` during that check. Login, profile setup, health, and subscription routes remain available. Subscription database/provider errors fail closed for protected routes with HTTP `503`.
+
+If Razorpay reports a captured payment for an order that was already replaced, the API records it as `paid_unapplied` and does not reactivate that old subscription. It needs later reconciliation, such as through an admin workflow.
 
 ### Configure StoreManagement API
 
@@ -358,7 +360,7 @@ ConnectionStrings__DefaultConnection=<StoreManagement database connection string
 JwtSettings__SecretKey=<random secret of at least 32 bytes>
 ```
 
-All values belong in the Store API host's environment or secret manager, never Flutter. StoreManagement and the optional standalone SubscriptionPlatform API can point to the same `SubscriptionDatabase`; they use the same Core code. Do not run both application hosts concurrently unless you intentionally want both hosted maintenance workers running. The Store API can use its existing MySQL server with a separate `SubscriptionDatabase` schema. Razorpay credentials are process configuration in whichever host handles payments. The integration uses one merchant account for all plans/apps configured in that host; separate merchant accounts require a separate platform/Route design. Checked-in Store API database/JWT fallback credentials have been removed. Rotate credentials that were previously committed because deleting a value from the latest file does not erase it from Git history.
+All values belong in the Store API host's environment or secret manager, never Flutter. StoreManagement and the optional standalone SubscriptionPlatform API can point to the same `SubscriptionDatabase`; they use the same Core code. The Store API can use its existing MySQL server with a separate `SubscriptionDatabase` schema. Razorpay credentials are process configuration in whichever host handles payments. The integration uses one merchant account for all plans/apps configured in that host; separate merchant accounts require a separate platform/Route design. Checked-in Store API database/JWT fallback credentials have been removed. Rotate credentials that were previously committed because deleting a value from the latest file does not erase it from Git history.
 
 ### Configure plan prices
 

@@ -52,11 +52,41 @@ public sealed class SubscriptionRepository(ConnectionFactory connections)
                 (string?)prior.razorpay_order_id);
         }
 
-        if (await db.ExecuteScalarAsync<int>(
-                "SELECT COUNT(*) FROM subscriptions WHERE customer_id=@customerId AND status NOT IN ('expired','cancelled')",
-                new { customerId = request.CustomerId }, transaction) > 0)
+        var existingSubscriptions = (await db.QueryAsync<dynamic>(
+            "SELECT s.id,s.status,s.ends_utc,s.grace_ends_utc,p.id payment_id,p.status payment_status,CASE WHEN (s.status IN ('active','trialing') AND s.ends_utc>UTC_TIMESTAMP(6)) OR (s.status='grace' AND s.grace_ends_utc>UTC_TIMESTAMP(6)) THEN 1 ELSE 0 END has_access FROM subscriptions s LEFT JOIN payments p ON p.subscription_id=s.id WHERE s.customer_id=@customerId AND s.status NOT IN ('expired','cancelled') ORDER BY s.created_utc DESC FOR UPDATE",
+            new { customerId = request.CustomerId }, transaction)).ToList();
+
+        if (existingSubscriptions.Any(row => (int)row.has_access == 1))
         {
             throw new InvalidOperationException("Customer already has a current subscription.");
+        }
+
+        foreach (var existing in existingSubscriptions)
+        {
+            var oldStatus = (string)existing.status;
+            var reason = oldStatus == "pending_payment"
+                ? "checkout_replaced_by_new_purchase"
+                : "subscription_expired_on_purchase_attempt";
+
+            var updated = await db.ExecuteAsync(
+                "UPDATE subscriptions SET status='expired',version=version+1 WHERE id=@id AND status=@oldStatus",
+                new { id = (Guid)existing.id, oldStatus }, transaction);
+
+            if (updated == 0)
+            {
+                continue;
+            }
+
+            if (oldStatus == "pending_payment" && existing.payment_id is not null)
+            {
+                await db.ExecuteAsync(
+                    "UPDATE payments SET status='order_expired' WHERE id=@paymentId AND status IN ('order_pending','order_failed')",
+                    new { paymentId = (Guid)existing.payment_id }, transaction);
+            }
+
+            await db.ExecuteAsync(
+                "INSERT INTO subscription_audits(subscription_id,from_status,to_status,reason,at_utc) VALUES(@id,@oldStatus,'expired',@reason,UTC_TIMESTAMP(6))",
+                new { id = (Guid)existing.id, oldStatus, reason }, transaction);
         }
 
         var priorSubscriptions = await db.ExecuteScalarAsync<int>(
@@ -162,7 +192,7 @@ public sealed class SubscriptionRepository(ConnectionFactory connections)
     {
         await using var db = connections.Create();
         await db.ExecuteAsync(
-            "UPDATE payments SET status='order_failed' WHERE id=@paymentId",
+            "UPDATE payments SET status='order_failed' WHERE id=@paymentId AND status='order_pending'",
             new { paymentId });
     }
 
@@ -177,9 +207,44 @@ public sealed class SubscriptionRepository(ConnectionFactory connections)
     public async Task<object?> GetByExternalCustomerAsync(Guid appId, string externalId)
     {
         await using var db = connections.Create();
-        return await db.QuerySingleOrDefaultAsync(
-            "SELECT s.id subscription_id,s.status,s.billing_period,s.starts_utc,s.ends_utc,s.grace_ends_utc,s.cancel_at_period_end,CASE WHEN s.status IN ('active','trialing') AND s.ends_utc>UTC_TIMESTAMP(6) THEN 1 WHEN s.status='grace' AND s.grace_ends_utc>UTC_TIMESTAMP(6) THEN 1 ELSE 0 END has_access FROM subscriptions s JOIN customers c ON c.id=s.customer_id WHERE s.application_id=@appId AND c.external_id=@externalId ORDER BY s.created_utc DESC LIMIT 1",
+        await db.OpenAsync();
+        var row = await db.QuerySingleOrDefaultAsync<dynamic>(
+            "SELECT s.id subscription_id,s.status,s.billing_period,s.starts_utc,s.ends_utc,s.grace_ends_utc,s.cancel_at_period_end,CASE WHEN s.status IN ('active','trialing') AND s.ends_utc>UTC_TIMESTAMP(6) THEN 1 WHEN s.status='grace' AND s.grace_ends_utc>UTC_TIMESTAMP(6) THEN 1 ELSE 0 END has_access,CASE WHEN (s.status IN ('active','trialing') AND s.ends_utc<=UTC_TIMESTAMP(6)) OR (s.status='grace' AND s.grace_ends_utc<=UTC_TIMESTAMP(6)) THEN 1 ELSE 0 END should_expire FROM subscriptions s JOIN customers c ON c.id=s.customer_id WHERE s.application_id=@appId AND c.external_id=@externalId ORDER BY s.created_utc DESC LIMIT 1",
             new { appId, externalId });
+
+        if (row is null)
+        {
+            return null;
+        }
+
+        var status = (string)row.status;
+        if ((int)row.should_expire == 1)
+        {
+            await using var transaction = await db.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+            var updated = await db.ExecuteAsync(
+                "UPDATE subscriptions SET status='expired',version=version+1 WHERE id=@id AND ((status IN ('active','trialing') AND ends_utc<=UTC_TIMESTAMP(6)) OR (status='grace' AND grace_ends_utc<=UTC_TIMESTAMP(6)))",
+                new { id = (Guid)row.subscription_id }, transaction);
+            if (updated > 0)
+            {
+                await db.ExecuteAsync(
+                    "INSERT INTO subscription_audits(subscription_id,from_status,to_status,reason,at_utc) VALUES(@id,@status,'expired','subscription_expired_on_access_check',UTC_TIMESTAMP(6))",
+                    new { id = (Guid)row.subscription_id, status }, transaction);
+            }
+            await transaction.CommitAsync();
+            status = "expired";
+        }
+
+        return new
+        {
+            subscription_id = (Guid)row.subscription_id,
+            status,
+            billing_period = (string)row.billing_period,
+            starts_utc = (DateTime)row.starts_utc,
+            ends_utc = (DateTime)row.ends_utc,
+            grace_ends_utc = (DateTime?)row.grace_ends_utc,
+            cancel_at_period_end = (bool)row.cancel_at_period_end,
+            has_access = (int)row.has_access == 1 ? 1 : 0
+        };
     }
 
     public async Task<bool> CancelAsync(Guid id, Guid appId)

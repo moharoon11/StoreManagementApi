@@ -18,20 +18,32 @@ public sealed class PaymentRepository(ConnectionFactory connections)
             "SELECT p.id,p.status,p.razorpay_order_id,p.subscription_id,s.status sub_status FROM payments p JOIN subscriptions s ON s.id=p.subscription_id JOIN customers c ON c.id=s.customer_id WHERE p.id=@paymentId AND s.application_id=@appId AND c.external_id=@externalId FOR UPDATE",
             new { paymentId, appId, externalId }, transaction);
 
-        if (row is null || (string)row.status == "paid" || (string?)row.razorpay_order_id != orderId)
+        if (row is null || (string?)row.razorpay_order_id != orderId)
         {
             await transaction.RollbackAsync();
             return false;
         }
 
-        if ((string)row.status != "failed")
+        if ((string)row.status == "failed")
         {
-            await db.ExecuteAsync(
-                "UPDATE payments SET status='failed' WHERE id=@paymentId AND status<>'paid'",
-                new { paymentId }, transaction);
-            await db.ExecuteAsync(
-                "UPDATE subscriptions SET status='expired',version=version+1 WHERE id=@sid AND status IN ('pending_payment','grace')",
-                new { sid = (Guid)row.subscription_id }, transaction);
+            await transaction.CommitAsync();
+            return true;
+        }
+
+        if ((string)row.status != "order_pending" || (string)row.sub_status != "pending_payment")
+        {
+            await transaction.RollbackAsync();
+            return false;
+        }
+
+        await db.ExecuteAsync(
+            "UPDATE payments SET status='failed' WHERE id=@paymentId AND status='order_pending'",
+            new { paymentId }, transaction);
+        var updated = await db.ExecuteAsync(
+            "UPDATE subscriptions SET status='expired',version=version+1 WHERE id=@sid AND status='pending_payment'",
+            new { sid = (Guid)row.subscription_id }, transaction);
+        if (updated > 0)
+        {
             await db.ExecuteAsync(
                 "INSERT INTO subscription_audits(subscription_id,from_status,to_status,reason,at_utc) VALUES(@sid,@from,'expired','checkout_payment_failed',UTC_TIMESTAMP(6))",
                 new { sid = (Guid)row.subscription_id, from = (string)row.sub_status }, transaction);
@@ -71,6 +83,15 @@ public sealed class PaymentRepository(ConnectionFactory connections)
             || (long)payment.amount_minor != providerAmount
             || !string.Equals((string)payment.currency, providerCurrency, StringComparison.OrdinalIgnoreCase))
         {
+            return false;
+        }
+
+        if ((string)payment.status != "order_pending" || (string)payment.sub_status != "pending_payment")
+        {
+            await db.ExecuteAsync(
+                "UPDATE payments SET status='paid_unapplied',razorpay_payment_id=@providerId,paid_utc=UTC_TIMESTAMP(6) WHERE id=@paymentId AND status<>'paid'",
+                new { providerId = paymentProviderId, paymentId }, transaction);
+            await transaction.CommitAsync();
             return false;
         }
 
@@ -137,7 +158,8 @@ public sealed class PaymentRepository(ConnectionFactory connections)
             if (payment is not null)
             {
                 if (eventType == "payment.captured"
-                    && (string)payment.status != "paid"
+                    && (string)payment.status == "order_pending"
+                    && (string)payment.sub_status == "pending_payment"
                     && providerStatus == "captured"
                     && (long)payment.amount_minor == providerAmount
                     && string.Equals((string)payment.currency, providerCurrency, StringComparison.OrdinalIgnoreCase)
@@ -161,7 +183,20 @@ public sealed class PaymentRepository(ConnectionFactory connections)
                         "INSERT INTO subscription_audits(subscription_id,from_status,to_status,reason,at_utc) VALUES(@sid,@from,'active','captured_webhook_reconciled',@now)",
                         new { sid = (Guid)payment.subscription_id, from = (string)payment.sub_status, now }, transaction);
                 }
-                else if (eventType == "payment.failed" && (string)payment.status != "paid")
+                else if (eventType == "payment.captured"
+                    && (string)payment.status == "order_expired"
+                    && providerStatus == "captured"
+                    && (long)payment.amount_minor == providerAmount
+                    && string.Equals((string)payment.currency, providerCurrency, StringComparison.OrdinalIgnoreCase)
+                    && (string?)payment.razorpay_order_id == orderId)
+                {
+                    // Preserve evidence of a captured payment for later reconciliation,
+                    // but never reactivate a subscription that was already replaced.
+                    await db.ExecuteAsync(
+                        "UPDATE payments SET status='paid_unapplied',razorpay_payment_id=@paymentProviderId,paid_utc=UTC_TIMESTAMP(6) WHERE id=@id AND status='order_expired'",
+                        new { paymentProviderId, id = (Guid)payment.id }, transaction);
+                }
+                else if (eventType == "payment.failed" && (string)payment.status == "order_pending" && (string)payment.sub_status == "pending_payment")
                 {
                     await db.ExecuteAsync(
                         "UPDATE payments SET status='failed' WHERE id=@id",
