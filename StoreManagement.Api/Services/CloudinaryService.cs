@@ -1,5 +1,8 @@
+using System.Security.Claims;
 using CloudinaryDotNet;
 using CloudinaryDotNet.Actions;
+using Dapper;
+using MySqlConnector;
 using NLog;
 
 namespace StoreManagement.Api.Services
@@ -7,10 +10,15 @@ namespace StoreManagement.Api.Services
     public class CloudinaryService : ICloudinaryService
     {
         private readonly Cloudinary _cloudinary;
+        private readonly IHttpContextAccessor _httpContextAccessor;
+        private readonly string? _connectionString;
         private static readonly Logger Logger = LogManager.GetLogger("CloudinaryService");
 
-        public CloudinaryService(IConfiguration configuration)
+        public CloudinaryService(IConfiguration configuration, IHttpContextAccessor httpContextAccessor)
         {
+            _httpContextAccessor = httpContextAccessor;
+            _connectionString = configuration.GetConnectionString("DefaultConnection");
+
             var cloudName = configuration["Cloudinary:CloudName"];
             var apiKey = configuration["Cloudinary:ApiKey"];
             var apiSecret = configuration["Cloudinary:ApiSecret"];
@@ -49,12 +57,55 @@ namespace StoreManagement.Api.Services
             {
                 var imageUrl = uploadResult.SecureUrl?.ToString() ?? uploadResult.Url?.ToString();
                 Logger.Info("UploadImageAsync succeeded. FileName: {0}, Folder: {1}", file.FileName, folder);
+
+                if (!string.IsNullOrWhiteSpace(imageUrl))
+                {
+                    var sizeBytes = uploadResult.Bytes > 0 ? uploadResult.Bytes : file.Length;
+                    await TrackFileUsageAsync(imageUrl, folder, sizeBytes);
+                }
+
                 return imageUrl;
             }
 
             var error = uploadResult.Error?.Message ?? "Cloudinary did not return a success status.";
             Logger.Error("UploadImageAsync failed. Reason: {0}", error);
             throw new InvalidOperationException($"Cloudinary upload failed: {error}");
+        }
+
+        private async Task TrackFileUsageAsync(string fileUrl, string fileType, long sizeBytes)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_connectionString))
+                {
+                    return;
+                }
+
+                var user = _httpContextAccessor.HttpContext?.User;
+                var userIdRaw = user?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                    ?? user?.FindFirst("userId")?.Value;
+                if (!int.TryParse(userIdRaw, out var userId) || userId < 1)
+                {
+                    return;
+                }
+
+                await using var connection = new MySqlConnection(_connectionString);
+                const string sql = """
+                    INSERT INTO StoreFileUsage (UserId, FileUrl, FileType, SizeBytes)
+                    VALUES (@UserId, @FileUrl, @FileType, @SizeBytes)
+                    """;
+                await connection.ExecuteAsync(sql, new
+                {
+                    UserId = userId,
+                    FileUrl = fileUrl,
+                    FileType = string.IsNullOrWhiteSpace(fileType) ? "general" : fileType.Trim(),
+                    SizeBytes = sizeBytes
+                });
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn(ex, "TrackFileUsageAsync failed for url {0}", fileUrl);
+            }
         }
 
         public async Task<bool> DeleteImageAsync(string publicId)

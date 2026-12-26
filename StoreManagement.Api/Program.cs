@@ -44,6 +44,7 @@ builder.Services.AddSingleton<EmailQueueService>();
 builder.Services.AddSingleton<IEmailQueue>(sp => sp.GetRequiredService<EmailQueueService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EmailQueueService>());
 builder.Services.AddScoped<IGeoLocationService, GeoLocationService>();
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICloudinaryService, CloudinaryService>();
 builder.Services.AddScoped<IPdfService, PdfService>();
 builder.Services.AddScoped<IGeminiVisionService, GeminiVisionService>();

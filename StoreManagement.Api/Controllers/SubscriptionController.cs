@@ -16,9 +16,12 @@ public sealed class SubscriptionController(StoreSubscriptionService subscription
         try
         {
             var plan = await subscriptions.GetOptionsAsync();
-            return plan is null
-                ? StatusCode(503, ApiResponse.ErrorResult("Subscription plan is not configured."))
-                : Ok(ApiResponse<object>.SuccessResult(plan, "Subscription options loaded."));
+            if (plan is null)
+            {
+                logger.LogWarning("Subscription plan not found for configured ApplicationId/PlanId.");
+                return StatusCode(503, ApiResponse.ErrorResult("Subscription plan is not configured."));
+            }
+            return Ok(ApiResponse<object>.SuccessResult(plan, "Subscription options loaded."));
         }
         catch (Exception ex) { logger.LogError(ex, "Unable to load subscription options"); return StatusCode(503, ApiResponse.ErrorResult("Subscription service is temporarily unavailable.")); }
     }

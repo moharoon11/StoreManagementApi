@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using System.Text.Json;
 using SubscriptionPlatform.Core;
+using Dapper;
+using MySqlConnector;
 
 namespace StoreManagement.Api.Middleware;
 
@@ -19,6 +21,38 @@ public sealed class SubscriptionAccessMiddleware(RequestDelegate next, ILogger<S
 
         var userId = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? context.User.FindFirst("userId")?.Value;
         if (!int.TryParse(userId, out var id)) { context.Response.StatusCode = StatusCodes.Status401Unauthorized; return; }
+
+        // AdminAccountAccess is maintained by the platform admin API. A disabled
+        // or soft-deleted account must stop at this boundary before any tenant
+        // operation is allowed to proceed.
+        try
+        {
+            await using var accessConnection = new MySqlConnection(
+                context.RequestServices.GetRequiredService<IConfiguration>().GetConnectionString("DefaultConnection"));
+            var accessState = await accessConnection.QuerySingleOrDefaultAsync<(int IsDisabled, int IsDeleted)?>(
+                "SELECT CAST(COALESCE(IsDisabled, 0) AS SIGNED) AS IsDisabled, CAST(COALESCE(IsDeleted, 0) AS SIGNED) AS IsDeleted FROM AdminAccountAccess WHERE UserId = @UserId LIMIT 1",
+                new { UserId = id });
+            if (accessState is not null && (accessState.Value.IsDisabled == 1 || accessState.Value.IsDeleted == 1))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    success = false,
+                    message = accessState.Value.IsDeleted == 1
+                        ? "This account has been deleted by an administrator."
+                        : "This account has been disabled by an administrator."
+                }, context.RequestAborted);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Account access check failed for user {UserId}", id);
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            await context.Response.WriteAsJsonAsync(new { success = false, message = "Account access service is temporarily unavailable." }, context.RequestAborted);
+            return;
+        }
 
         try
         {

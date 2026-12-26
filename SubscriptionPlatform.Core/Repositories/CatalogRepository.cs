@@ -42,7 +42,7 @@ public sealed class CatalogRepository(ConnectionFactory connections)
         await using var db = connections.Create();
         return await db.QueryAsync(
             "SELECT id,name,currency,trial_days,features_json,limits_json,pricing_json FROM plans WHERE application_id=@appId AND active=1",
-            new { appId });
+            new { appId = appId.ToString("D") });
     }
 
     public async Task<object?> GetPlanAsync(Guid appId, Guid planId)
@@ -50,7 +50,7 @@ public sealed class CatalogRepository(ConnectionFactory connections)
         await using var db = connections.Create();
         return await db.QuerySingleOrDefaultAsync(
             "SELECT id,name,currency,trial_days,features_json,limits_json,pricing_json FROM plans WHERE application_id=@appId AND id=@planId AND active=1",
-            new { appId, planId });
+            new { appId = appId.ToString("D"), planId = planId.ToString("D") });
     }
 
     public async Task<object> CreateCustomerAsync(Guid appId, CustomerRequest request)
